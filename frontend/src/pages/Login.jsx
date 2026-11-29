@@ -50,12 +50,14 @@ export default function Login() {
   }
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-[#16241F] flex items-center justify-center px-5 py-6 sm:p-4">
+    <main className="relative min-h-screen w-full overflow-hidden bg-[#16241F] flex items-center justify-center px-5 py-6 sm:p-4">
       {/* Capa 1: Letrero Sajama 4x4 desenfocado, alineado centro-izquierda y escalado al 105% */}
       <img
         src={letreroSajama}
         alt=""
         aria-hidden="true"
+        fetchPriority="high"
+        decoding="async"
         className="absolute inset-0 w-full h-full object-cover object-left blur-[5px] scale-105 pointer-events-none select-none"
       />
 
@@ -109,9 +111,11 @@ export default function Login() {
               </div>
             )}
             <div>
-              <label className="label text-gray-700">{t('auth.email')}</label>
+              <label htmlFor="login-email" className="label text-gray-700">{t('auth.email')}</label>
               <input
+                id="login-email"
                 type="email"
+                autoComplete="username"
                 required
                 className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#16241F] focus:ring-2 focus:ring-[#16241F]/25 transition"
                 placeholder="usuario@sajama.com"
@@ -120,12 +124,14 @@ export default function Login() {
               />
             </div>
             <div>
-              <label className="label text-gray-700">{t('auth.password')}</label>
+              <label htmlFor="login-password" className="label text-gray-700">{t('auth.password')}</label>
               <div className="relative">
                 <input
+                  id="login-password"
                   type={showPass ? 'text' : 'password'}
+                  autoComplete="current-password"
                   required
-                  className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 pr-10 text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#16241F] focus:ring-2 focus:ring-[#16241F]/25 transition"
+                  className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 pr-11 text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#16241F] focus:ring-2 focus:ring-[#16241F]/25 transition"
                   placeholder="••••••••"
                   value={form.password}
                   onChange={e => setForm(p => ({ ...p, password: e.target.value }))}
@@ -133,9 +139,11 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() => setShow(p => !p)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#16241F] transition-colors"
+                  aria-label={showPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  aria-pressed={showPass}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-md text-gray-400 hover:text-[#16241F] transition-colors"
                 >
-                  {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showPass ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                 </button>
               </div>
             </div>
@@ -154,6 +162,6 @@ export default function Login() {
           Sistema de Gestión de Inventario — v1.0
         </p>
       </div>
-    </div>
+    </main>
   )
 }

@@ -8,7 +8,7 @@ import { PageLoader } from '../components/ui/Spinner'
 import { Badge } from '../components/ui/Badge'
 import { Modal } from '../components/ui/Modal'
 import { Upload, FileSpreadsheet, CheckCircle, AlertTriangle, RefreshCw, Download } from 'lucide-react'
-import * as XLSX from 'xlsx'
+import XLSX from 'xlsx-js-style'
 import { traducirAlChino } from '../services/traduccion'
 import toast from 'react-hot-toast'
 

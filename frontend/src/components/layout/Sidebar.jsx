@@ -27,7 +27,7 @@ const MENU = [
   { key: 'lista',        path: '/lista',          icon: List,            modulo: 'lista'        },
   { key: 'reportes',     path: '/reportes',       icon: BarChart2,       modulo: 'reportes'     },
   { key: 'usuarios',     path: '/usuarios',       icon: Users,           modulo: 'usuarios'     },
-  { key: 'auditoria',    path: '/auditoria',      icon: ShieldAlert,     modulo: 'usuarios'     },
+  { key: 'auditoria',    path: '/auditoria',      icon: ShieldAlert,     modulo: 'auditoria'    },
 ]
 
 const LABELS = {
@@ -98,14 +98,16 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }) {
             )}
           </div>
 
-          <button onClick={onMobileClose}
-            className="md:hidden p-1 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors shrink-0">
-            <X size={18}/>
+          <button type="button" onClick={onMobileClose}
+            aria-label={isZh ? '关闭菜单' : 'Cerrar menú'}
+            className="md:hidden p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors shrink-0">
+            <X size={18} aria-hidden="true"/>
           </button>
 
-          <button onClick={onToggle}
-            className="hidden md:block p-1 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors shrink-0">
-            {collapsed ? <ChevronRight size={16}/> : <ChevronLeft size={16}/>}
+          <button type="button" onClick={onToggle}
+            aria-label={collapsed ? (isZh ? '展开侧边栏' : 'Expandir barra lateral') : (isZh ? '收起侧边栏' : 'Contraer barra lateral')}
+            className="hidden md:block p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors shrink-0">
+            {collapsed ? <ChevronRight size={16} aria-hidden="true"/> : <ChevronLeft size={16} aria-hidden="true"/>}
           </button>
         </div>
 

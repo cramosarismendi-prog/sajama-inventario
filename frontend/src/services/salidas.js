@@ -1,6 +1,6 @@
 import {
   collection, addDoc, getDocs, doc, updateDoc, query,
-  orderBy, serverTimestamp, increment, onSnapshot, writeBatch
+  orderBy, serverTimestamp, onSnapshot, runTransaction
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { registrarAccion } from './auditoria'
@@ -25,21 +25,51 @@ export const solicitarSalida = async (data, usuario, rol) => {
 }
 
 export const aprobarSalida = async (salidaId, itemId, cantidad, itemDesc, usuario, rol) => {
-  const batch = writeBatch(db)
-  batch.update(doc(db, COL, salidaId), {
-    estado: 'aprobado',
-    autorizadoPor: usuario,
-    autorizadoEn: serverTimestamp()
+  const cantNum = Number(cantidad)
+  if (!Number.isFinite(cantNum) || cantNum <= 0) {
+    throw new Error(`Cantidad inválida para aprobar salida: ${cantidad}`)
+  }
+
+  const salidaRef = doc(db, COL, salidaId)
+  const itemRef = doc(db, 'inventario', itemId)
+
+  await runTransaction(db, async (tx) => {
+    const salidaSnap = await tx.get(salidaRef)
+    if (!salidaSnap.exists()) {
+      throw new Error('La solicitud de salida no existe.')
+    }
+    if (salidaSnap.data().estado === 'aprobado') {
+      throw new Error('La solicitud de salida ya fue aprobada anteriormente.')
+    }
+
+    const itemSnap = await tx.get(itemRef)
+    if (!itemSnap.exists()) {
+      throw new Error(`Ítem no encontrado en inventario: ${itemId}`)
+    }
+
+    const stockActual = Number(itemSnap.data().stock || 0)
+    const salidasActuales = Number(itemSnap.data().totalSalidas || 0)
+    if (stockActual < cantNum) {
+      throw new Error(
+        `STOCK_INSUFICIENTE: ${itemSnap.data().descripcion || itemDesc || itemId} tiene ${stockActual} disponibles y se solicitaron ${cantNum}.`
+      )
+    }
+
+    tx.update(salidaRef, {
+      estado: 'aprobado',
+      autorizadoPor: usuario || 'Sistema',
+      autorizadoEn: serverTimestamp()
+    })
+    tx.update(itemRef, {
+      stock: stockActual - cantNum,
+      totalSalidas: salidasActuales + cantNum,
+      actualizadoEn: serverTimestamp()
+    })
   })
-  batch.update(doc(db, 'inventario', itemId), {
-    stock: increment(-Number(cantidad)),
-    totalSalidas: increment(Number(cantidad)),
-    actualizadoEn: serverTimestamp()
-  })
-  await batch.commit()
+
   await registrarAccion({
     usuario, rol, modulo: 'Salidas', accion: 'APROBAR',
-    detalle: `Aprobó salida de ${cantidad} x ${itemDesc} (ID: ${salidaId})`
+    detalle: `Aprobó salida de ${cantNum} x ${itemDesc || itemId} (ID: ${salidaId})`
   })
 }
 

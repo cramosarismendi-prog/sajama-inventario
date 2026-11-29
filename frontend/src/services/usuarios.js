@@ -2,7 +2,7 @@ import {
   collection, doc, getDocs, setDoc, updateDoc, deleteDoc,
   serverTimestamp, onSnapshot, query, orderBy
 } from 'firebase/firestore'
-import { createUserWithEmailAndPassword, getAuth, signOut } from 'firebase/auth'
+import { createUserWithEmailAndPassword, getAuth, signOut, connectAuthEmulator } from 'firebase/auth'
 import { initializeApp, getApps } from 'firebase/app'
 import { db } from './firebase'
 
@@ -18,18 +18,25 @@ export const ROLES = [
 ]
 
 const firebaseConfig = {
-  apiKey:            'AIzaSyCTTcyK-mHSQJQnHGmG-sOVl2IHYx00mXw',
-  authDomain:        'sajama-inventario-b5b17.firebaseapp.com',
-  projectId:         'sajama-inventario-b5b17',
-  storageBucket:     'sajama-inventario-b5b17.firebasestorage.app',
-  messagingSenderId: '838813749958',
-  appId:             '1:838813749958:web:7a1fb73f890912c86d44ef',
+  apiKey:            import.meta.env.DEV ? 'demo-key' : import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain:        import.meta.env.VITE_FIREBASE_AUTH_DOMAIN        || 'sajama-inventario-b5b17.firebaseapp.com',
+  projectId:         import.meta.env.DEV ? 'sajama-inventario'        : (import.meta.env.VITE_FIREBASE_PROJECT_ID || 'sajama-inventario-b5b17'),
+  storageBucket:     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET     || 'sajama-inventario-b5b17.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '838813749958',
+  appId:             import.meta.env.VITE_FIREBASE_APP_ID             || '1:838813749958:web:7a1fb73f890912c86d44ef',
 }
 
+let secondaryEmulatorConnected = false
+
 const getSecondaryAuth = () => {
-  const app = getApps().find(a => a.name === 'secondary')
-    || initializeApp(firebaseConfig, 'secondary')
-  return getAuth(app)
+  const existing = getApps().find(a => a.name === 'secondary')
+  const app = existing || initializeApp(firebaseConfig, 'secondary')
+  const secondaryAuth = getAuth(app)
+  if (import.meta.env.DEV && !secondaryEmulatorConnected) {
+    connectAuthEmulator(secondaryAuth, 'http://localhost:9099', { disableWarnings: true })
+    secondaryEmulatorConnected = true
+  }
+  return secondaryAuth
 }
 
 export const crearUsuario = async (email, password, datos) => {

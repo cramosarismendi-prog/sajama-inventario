@@ -1,33 +1,86 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    match /items/{itemId}/{allPaths=**} {
-      allow read:  if request.auth != null;
-      allow write: if request.auth != null
-        && request.resource.size < 10 * 1024 * 1024
-        && (request.resource.contentType.matches('application/pdf')
-            || request.resource.contentType.matches('image/.*'));
+
+    function isAuth() {
+      return request.auth != null;
     }
-    match /maquinaria/{docId}/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && request.resource.size < 15 * 1024 * 1024
-        && (request.resource.contentType.matches('application/pdf')
-            || request.resource.contentType.matches('image/.*'));
+
+    function userExists() {
+      return isAuth()
+        && firestore.exists(/databases/(default)/documents/usuarios/$(request.auth.uid));
     }
-    match /aduana/{docId}/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && request.resource.size < 15 * 1024 * 1024
-        && (request.resource.contentType.matches('application/pdf')
-            || request.resource.contentType.matches('image/.*'));
+
+    function userData() {
+      return firestore.get(/databases/(default)/documents/usuarios/$(request.auth.uid)).data;
     }
-    match /equipos/{docId}/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && request.resource.size < 15 * 1024 * 1024
-        && (request.resource.contentType.matches('application/pdf')
-            || request.resource.contentType.matches('image/.*'));
+
+    function isActive() {
+      return userExists() && userData().get('activo', true) != false;
+    }
+
+    function isSuperAdmin() {
+      return isActive() && (
+        userData().get('esSuperAdmin', false) == true
+        || userData().get('rol', '') in ['superadmin', 'super_admin']
+        || request.auth.token.email == 'admin@sajama.com'
+      );
+    }
+
+    function hasRole(roles) {
+      return isSuperAdmin() || (isActive() && userData().get('rol', '') in roles);
+    }
+
+    function isImageOrPdf(maxMb) {
+      return request.resource != null
+        && request.resource.size < maxMb * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    // Imágenes y PDFs de inventario (hasta 10 MB)
+    match /items/{allPaths=**} {
+      allow read: if isActive();
+      allow create, update: if hasRole(['administrador', 'gerencia', 'almacenero', 'ventas'])
+        && isImageOrPdf(10);
+      allow delete: if hasRole(['administrador', 'gerencia', 'almacenero']);
+    }
+
+    // Fotos y Pólizas PDF de Maquinaria Pesada (hasta 15 MB)
+    match /maquinaria/{allPaths=**} {
+      allow read: if isActive();
+      allow create, update: if hasRole(['administrador', 'gerencia', 'almacenero', 'ventas'])
+        && isImageOrPdf(15);
+      allow delete: if hasRole(['administrador', 'gerencia', 'almacenero']);
+    }
+
+    // Fotos y Pólizas PDF de Equipos (hasta 15 MB)
+    match /equipos/{allPaths=**} {
+      allow read: if isActive();
+      allow create, update: if hasRole(['administrador', 'gerencia', 'almacenero', 'ventas'])
+        && isImageOrPdf(15);
+      allow delete: if hasRole(['administrador', 'gerencia', 'almacenero']);
+    }
+
+    // Expedientes aduaneros PDF/Imágenes (SEC-STOR-02: bloquea taller, ventas, contabilidad, personalChino)
+    match /aduana/{allPaths=**} {
+      allow read: if hasRole(['administrador', 'gerencia', 'almacenero', 'aduanas', 'contabilidad']);
+      allow create, update: if hasRole(['administrador', 'gerencia', 'almacenero', 'aduanas'])
+        && isImageOrPdf(15);
+      allow delete: if hasRole(['administrador', 'aduanas']);
+    }
+
+    // Respaldos JSON de auditoría (REL-STOR-03: habilita backup semanal automático y manual)
+    match /backups/auditoria/{fileName} {
+      allow read: if hasRole(['administrador', 'gerencia', 'contabilidad']);
+      allow create, update: if hasRole(['administrador'])
+        && fileName.matches('.*\\.json$')
+        && request.resource != null
+        && request.resource.contentType.matches('application/json.*')
+        && request.resource.size < 25 * 1024 * 1024;
+      allow delete: if isSuperAdmin();
     }
   }
 }

@@ -8,3 +8,5 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 storage.rules.backup
+emulator-data/
+firebase/emulator-data/

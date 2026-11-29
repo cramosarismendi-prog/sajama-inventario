@@ -2,111 +2,749 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAuth() { return request.auth != null; }
-    function isAdmin() {
-      return isAuth() && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == 'administrador';
-    }
-    function isAdminOrGerencia() {
-      return isAuth() && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol in ['administrador','gerencia'];
-    }
-    function puedeEscribirInventario() {
-      return isAuth() && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol in ['administrador','gerencia','almacenero'];
-    }
-    function puedeVerAuditoria() {
-      return isAuth() && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol in ['administrador','gerencia','almacenero'];
-    }
-    function puedeGestionarAduana() {
-      return isAuth() && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol in ['administrador','gerencia','almacenero','aduanas'];
-    }
-    function puedeGestionarMaquinaria() {
-      return isAuth() && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol in ['administrador','gerencia','almacenero'];
+    // ===============================================================
+    // Assumed Data Model — SAJAMA 4x4 Inventory Management System
+    // ===============================================================
+    //
+    // Collection: usuarios/{uid}
+    // Document ID: Firebase Auth UID
+    // Fields:
+    //   - uid: string (optional on legacy docs, immutable on update, must match doc ID)
+    //   - nombre: string (required on create, 1..150 chars)
+    //   - email: string (required on create, valid email <= 254 chars)
+    //   - rol: string (required, enum: administrador|gerencia|almacenero|ventas|taller|personalChino|contabilidad|aduanas|superadmin|super_admin)
+    //   - activo: bool (optional on legacy docs -> defaults to true)
+    //   - esSuperAdmin: bool (optional, superadmin-only modifiable)
+    //   - esEncargadoIT: bool (optional, AdminIT-only modifiable)
+    //   - permisosPersonalizados: map|null (optional, <= 30 keys, AdminIT-only modifiable)
+    //   - permisos: map|null (optional legacy field, <= 30 keys, AdminIT-only modifiable)
+    //   - mfaHabilitado: bool (optional, self-modifiable for 2FA enrollment)
+    //   - mfaSecret: string|null (optional, <= 128 chars, self-modifiable for 2FA enrollment)
+    //   - mfaBackupCodes: list|null (optional, <= 20 codes, self-modifiable for 2FA enrollment/consumption)
+    //   - mfaEnroladoEn: string|timestamp|null (optional, self-modifiable for 2FA enrollment)
+    //   - creadoEn: timestamp|string (optional, immutable on update)
+    //   - actualizadoEn: timestamp (optional)
+    //   - actualizadoPor: string|null (optional, <= 150 chars)
+    //
+    // Collection: auditoria/{id}
+    // Document ID: Auto-generated
+    // Fields (APPEND-ONLY / IMMUTABLE; Admin purge only for fecha < now - 60d):
+    //   - accion: string (required, 1..80 chars)
+    //   - fecha: timestamp (required; bounded recent for non-admins)
+    //   - usuario, rol, modulo, detalle (<= 5000), datosAntes/datosDespues (map <= 80),
+    //     datosTransporte (map <= 50), maquinasInfo/equiposInfo (list <= 200)
+    //
+    // Collection: backups_auditoria/{id}
+    //   - Admin-only create, immutable, SuperAdmin-only delete; pathStorage scoped to backups/auditoria/*.json
+    //
+    // Collection: configuracion/{docId}
+    //   - 'seguridad': Admin-only create/update; other docs ('tipoCambio', etc.): Admin/Gerencia/Contabilidad
+    //
+    // Collection: kardex_cierres_mensuales/{periodoId}
+    //   - Read: active users; Create: Admin/Contabilidad; Update: open periods by Admin/Contabilidad,
+    //     closed periods ('Cerrado' or cerrado==true) reopenable by Admin only; Delete: false
+    //
+    // Operational Collections (20):
+    //   - inventario, maquinaria (write: administrador, gerencia, almacenero)
+    //   - aduana (read/write: administrador, gerencia, almacenero, aduanas; stores PDF base64)
+    //   - equipos, ingresos, salidas (no delete), ordenes_salida, ordenes_entrada,
+    //     compras_articulos, compras_movimientos, compras_solicitudes, compras_salidas_insumos,
+    //     compras_ingresos_material, contadores (atomic +1 for non-admins), abastecimiento_saldos,
+    //     abastecimiento_entradas, abastecimiento_salidas, kardex_movimientos,
+    //     kardex_conciliaciones, historico_cotizaciones
+    //
+    // ===============================================================
+
+
+    // ===============================================================
+    // Authentication, Identity & RBAC Helpers (Single-Fetch, Low-AST)
+    // ===============================================================
+
+    function isAuth() {
+      return request.auth != null;
     }
 
-    match /maquinaria/{id} {
-      allow read: if isAuth();
-      allow write: if puedeGestionarMaquinaria();
+    function isOwner(uid) {
+      return isAuth() && request.auth.uid == uid;
     }
-    match /equipos/{id} {
-      allow read, write: if isAuth();
+
+    function userDocExists() {
+      return isAuth() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid));
     }
-    match /inventario/{id} {
-      allow read: if isAuth();
-      allow write: if puedeEscribirInventario();
+
+    function userData() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
     }
-    match /ingresos/{id} {
-      allow read: if isAuth();
-      allow write: if isAuth();
+
+    // Pure data-level checks: callers fetch userData() ONCE after userDocExists()
+    function isActiveData(u) {
+      return u.get('activo', true) != false;
     }
-    match /salidas/{id} {
-      allow read:   if isAuth();
-      allow create: if isAuth();
-      allow update: if isAuth();
+
+    function isSuperAdminData(u) {
+      return u.get('esSuperAdmin', false) == true
+        || u.get('rol', '') in ['superadmin', 'super_admin']
+        || ('email' in request.auth.token && request.auth.token.email == 'admin@sajama.com');
     }
-    match /ordenes_salida/{id} {
-      allow read, write: if isAuth();
+
+    function isActive() {
+      return userDocExists() && isActiveData(userData());
     }
-    match /ordenes_entrada/{id} {
-      allow read, write: if isAuth();
+
+    function isSuperAdminProfile(u) {
+      return isActiveData(u) && isSuperAdminData(u);
     }
-    match /aduana/{id} {
-      allow read, write: if puedeGestionarAduana();
+
+    function isSuperAdmin() {
+      return userDocExists() && isSuperAdminProfile(userData());
     }
-    match /compras_articulos/{id} {
-      allow read, write: if isAuth();
+
+    function isAdminProfile(u) {
+      return isActiveData(u) && (isSuperAdminData(u) || u.get('rol', '') == 'administrador');
     }
-    match /compras_movimientos/{id} {
-      allow read, write: if isAuth();
+
+    function isAdmin() {
+      return userDocExists() && isAdminProfile(userData());
     }
-    match /auditoria/{id} {
-      allow read:  if puedeVerAuditoria();
-      allow create, update, delete: if isAuth();
+
+    function isAdminITProfile(u) {
+      return isActiveData(u) && (
+        isSuperAdminData(u)
+        || u.get('rol', '') == 'administrador'
+        || u.get('esEncargadoIT', false) == true
+      );
     }
-    match /backups_auditoria/{id} {
-      allow read, write: if isAuth();
+
+    function isAdminIT() {
+      return userDocExists() && isAdminITProfile(userData());
     }
+
+    function hasRoleProfile(u, roles) {
+      return isActiveData(u) && (isSuperAdminData(u) || u.get('rol', '') in roles);
+    }
+
+    function hasRole(roles) {
+      return userDocExists() && hasRoleProfile(userData(), roles);
+    }
+
+    // Preserved operational module role guards
+    function puedeEscribirInventario() {
+      return hasRole(['administrador', 'gerencia', 'almacenero']);
+    }
+
+    function puedeGestionarAduana() {
+      return hasRole(['administrador', 'gerencia', 'almacenero', 'aduanas']);
+    }
+
+    function puedeGestionarMaquinaria() {
+      return hasRole(['administrador', 'gerencia', 'almacenero']);
+    }
+
+
+    // ===============================================================
+    // Lean Type Safety & Size Limit Helpers
+    // ===============================================================
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 254
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 2048
+        && (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function optStr(data, field, maxLen) {
+      let v = data.get(field, null);
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+
+    function optNum(data, field, minVal, maxVal) {
+      let v = data.get(field, null);
+      return v == null || (v is number && v >= minVal && v <= maxVal);
+    }
+
+    function optNumOrStr(data, field) {
+      let v = data.get(field, null);
+      return v == null
+        || (v is number && v >= -1000000000 && v <= 100000000000)
+        || (v is string && v.size() <= 32);
+    }
+
+    function optTs(data, field) {
+      let v = data.get(field, null);
+      return v == null || v is timestamp;
+    }
+
+    function optList(data, field, maxSize) {
+      let v = data.get(field, null);
+      return v == null || (v is list && v.size() <= maxSize);
+    }
+
+    function optMap(data, field, maxKeys) {
+      let v = data.get(field, null);
+      return v == null || (v is map && v.size() <= maxKeys);
+    }
+
+
+    // ===============================================================
+    // Domain Validators & Single-Fetch Guards (Target < 250 AST/eval)
+    // ===============================================================
+
+    // --- usuarios/{uid} (SEC-PEN-01) ---
+
+    function isValidUsuario(data, uid) {
+      return data.keys().size() <= 30
+        && ('rol' in data) && data.rol is string && data.rol in [
+          'administrador', 'gerencia', 'almacenero', 'ventas',
+          'taller', 'personalChino', 'contabilidad', 'aduanas',
+          'superadmin', 'super_admin'
+        ]
+        && data.get('uid', uid) == uid
+        && (data.get('nombre', null) == null || (data.nombre is string && data.nombre.size() <= 150))
+        && (data.get('email', null) == null || (data.email is string && data.email.size() <= 254))
+        && (data.get('activo', null) == null || data.activo is bool)
+        && (data.get('esSuperAdmin', null) == null || data.esSuperAdmin is bool)
+        && (data.get('esEncargadoIT', null) == null || data.esEncargadoIT is bool)
+        && (data.get('permisosPersonalizados', null) == null || (data.permisosPersonalizados is map && data.permisosPersonalizados.size() <= 30))
+        && (data.get('permisos', null) == null || (data.permisos is map && data.permisos.size() <= 30))
+        && (data.get('mfaHabilitado', null) == null || data.mfaHabilitado is bool)
+        && (data.get('mfaSecret', null) == null || (data.mfaSecret is string && data.mfaSecret.size() <= 128))
+        && (data.get('mfaBackupCodes', null) == null || (data.mfaBackupCodes is list && data.mfaBackupCodes.size() <= 20))
+        && (data.get('mfaEnroladoEn', null) == null || data.mfaEnroladoEn is timestamp || (data.mfaEnroladoEn is string && data.mfaEnroladoEn.size() <= 64))
+        && (data.get('actualizadoPor', null) == null || (data.actualizadoPor is string && data.actualizadoPor.size() <= 150))
+        && (data.get('actualizadoEn', null) == null || data.actualizadoEn is timestamp || (data.actualizadoEn is string && data.actualizadoEn.size() <= 64));
+    }
+
+    function canReadAnyUsuarioProfile(u) {
+      return isActiveData(u) && (
+        isSuperAdminData(u)
+        || u.get('rol', '') in ['administrador', 'gerencia']
+        || u.get('esEncargadoIT', false) == true
+      );
+    }
+
+    function canCreateUsuarioProfile(u, data, uid) {
+      let superAdmin = isSuperAdminData(u);
+      let adminIT = superAdmin || u.get('rol', '') == 'administrador' || u.get('esEncargadoIT', false) == true;
+      return isActiveData(u)
+        && adminIT
+        && data.keys().hasAll(['nombre', 'email', 'rol'])
+        && data.nombre is string && data.nombre.size() >= 1
+        && isValidEmail(data.email)
+        && data.keys().hasOnly([
+          'uid', 'nombre', 'email', 'rol', 'activo', 'esSuperAdmin', 'esEncargadoIT',
+          'permisosPersonalizados', 'permisos', 'mfaHabilitado', 'mfaSecret',
+          'mfaBackupCodes', 'mfaEnroladoEn', 'creadoEn', 'actualizadoEn',
+          'actualizadoPor', 'telefono', 'cargo', 'departamento', 'fotoUrl', 'idioma'
+        ])
+        && (superAdmin || (
+          data.get('esSuperAdmin', false) == false
+          && !(data.rol in ['superadmin', 'super_admin'])
+        ))
+        && (data.get('creadoEn', null) == null || data.creadoEn is timestamp || (data.creadoEn is string && data.creadoEn.size() <= 64))
+        && optStr(data, 'telefono', 40)
+        && optStr(data, 'cargo', 100)
+        && optStr(data, 'departamento', 100)
+        && optStr(data, 'fotoUrl', 2048)
+        && optStr(data, 'idioma', 20)
+        && isValidUsuario(data, uid);
+    }
+
+    function canUpdateUsuarioProfile(u, uid) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let superAdmin = isSuperAdminData(u);
+      return isActiveData(u)
+        && (
+          (
+            request.auth.uid == uid
+            && changed.hasOnly([
+              'mfaHabilitado', 'mfaSecret', 'mfaBackupCodes', 'mfaEnroladoEn',
+              'nombre', 'actualizadoEn'
+            ])
+          ) || (
+            (superAdmin || u.get('rol', '') == 'administrador' || u.get('esEncargadoIT', false) == true)
+            && changed.hasOnly([
+              'nombre', 'email', 'rol', 'activo', 'esSuperAdmin', 'esEncargadoIT',
+              'permisosPersonalizados', 'permisos', 'mfaHabilitado', 'mfaSecret',
+              'mfaBackupCodes', 'mfaEnroladoEn', 'actualizadoEn', 'actualizadoPor'
+            ])
+            && (superAdmin || (
+              request.resource.data.get('esSuperAdmin', false) == resource.data.get('esSuperAdmin', false)
+              && !(request.resource.data.get('rol', '') in ['superadmin', 'super_admin'])
+              && resource.data.get('esSuperAdmin', false) != true
+              && !(resource.data.get('rol', '') in ['superadmin', 'super_admin'])
+              && resource.data.get('email', '') != 'admin@sajama.com'
+            ))
+          )
+        )
+        && isValidUsuario(request.resource.data, uid);
+    }
+
+    function canDeleteUsuarioProfile(u) {
+      let superAdmin = isSuperAdminData(u);
+      let adminIT = superAdmin || u.get('rol', '') == 'administrador' || u.get('esEncargadoIT', false) == true;
+      return isActiveData(u)
+        && adminIT
+        && (superAdmin || (
+          resource.data.get('esSuperAdmin', false) != true
+          && !(resource.data.get('rol', '') in ['superadmin', 'super_admin'])
+          && resource.data.get('email', '') != 'admin@sajama.com'
+        ));
+    }
+
+    // --- auditoria/{id} & backups_auditoria/{id} (SEC-PEN-03) ---
+
+    function canCreateAuditoriaProfile(u, data) {
+      let callerIsAdmin = isSuperAdminData(u) || u.get('rol', '') == 'administrador';
+      return isActiveData(u)
+        && data.keys().size() >= 2 && data.keys().size() <= 35
+        && ('accion' in data) && data.accion is string && data.accion.size() > 0 && data.accion.size() <= 80
+        && ('fecha' in data) && data.fecha is timestamp
+        && (callerIsAdmin || (
+          data.fecha >= request.time - duration.value(10, 'm')
+          && data.fecha <= request.time + duration.value(5, 'm')
+        ))
+        && optStr(data, 'usuario', 150)
+        && optStr(data, 'rol', 60)
+        && optStr(data, 'modulo', 100)
+        && optStr(data, 'detalle', 5000)
+        && optMap(data, 'datosAntes', 80)
+        && optMap(data, 'datosDespues', 80)
+        && optMap(data, 'datosTransporte', 50)
+        && optList(data, 'maquinasInfo', 200)
+        && optList(data, 'equiposInfo', 200);
+    }
+
+    function isValidBackupAuditoria(data) {
+      return data.keys().hasAll(['nombreArchivo', 'pathStorage', 'totalRegistros', 'fecha'])
+        && data.keys().hasOnly([
+          'nombreArchivo', 'pathStorage', 'downloadUrl', 'totalRegistros',
+          'creadoPor', 'diasRetencion', 'fechaCorteISO', 'fecha'
+        ])
+        && data.nombreArchivo is string && data.nombreArchivo.size() > 0 && data.nombreArchivo.size() <= 200
+        && data.pathStorage is string && data.pathStorage.size() <= 300
+        && data.pathStorage.matches('^backups/auditoria/.*\\.json$')
+        && !data.pathStorage.matches('.*\\.\\..*')
+        && data.totalRegistros is int && data.totalRegistros >= 0 && data.totalRegistros <= 1000000
+        && data.fecha is timestamp
+        && (data.get('downloadUrl', null) == null || isValidUrl(data.downloadUrl))
+        && optStr(data, 'creadoPor', 150)
+        && optNum(data, 'diasRetencion', 0, 3650)
+        && optStr(data, 'fechaCorteISO', 64);
+    }
+
+    // --- configuracion/{docId} (SEC-PEN-02) ---
+
+    function isValidConfiguracion(docId, data) {
+      return (
+        docId == 'seguridad'
+        && data.keys().hasOnly([
+          'cierreSesionesTimestamp', 'actualizadoEn', 'actualizadoPor',
+          'mfaObligatorio', 'notas'
+        ])
+        && optTs(data, 'cierreSesionesTimestamp')
+        && optTs(data, 'actualizadoEn')
+        && optStr(data, 'actualizadoPor', 150)
+        && (data.get('mfaObligatorio', null) == null || data.mfaObligatorio is bool)
+        && optStr(data, 'notas', 1000)
+      ) || (
+        docId == 'tipoCambio'
+        && data.keys().size() <= 20
+        && optNum(data, 'precioActual', 0.01, 1000)
+        && optNum(data, 'precioAnterior', 0, 1000)
+        && (data.get('tendencia', null) == null || (data.tendencia is string && data.tendencia in ['UP', 'DOWN', 'STABLE']))
+        && optStr(data, 'fuente', 200)
+        && (data.get('esManual', null) == null || data.esManual is bool)
+        && optTs(data, 'ultimaActualizacion')
+        && optNum(data, 'tasaBcb', 0.01, 1000)
+      ) || (
+        docId != 'seguridad'
+        && docId != 'tipoCambio'
+        && data.keys().size() <= 30
+      );
+    }
+
+    // --- kardex_cierres_mensuales/{periodoId} (SEC-PEN-04) ---
+
+    function isValidCierreMensual(data) {
+      return data.keys().size() <= 30
+        && ('estado' in data) && data.estado is string && data.estado in ['Cerrado', 'Abierto']
+        && optStr(data, 'periodo', 32)
+        && optStr(data, 'cerradoPor', 150)
+        && optStr(data, 'reabiertoPor', 150)
+        && optStr(data, 'notas', 2000)
+        && optList(data, 'snapshotItems', 5000)
+        && (!('cerrado' in data) || data.cerrado == null || data.cerrado is bool)
+        && optTs(data, 'creadoEn')
+        && optTs(data, 'reabiertoEn');
+    }
+
+    function canUpdateCierreProfile(u) {
+      let callerIsAdmin = isSuperAdminData(u) || u.get('rol', '') == 'administrador';
+      let callerIsContab = callerIsAdmin || u.get('rol', '') == 'contabilidad';
+      let isClosed = resource.data.get('estado', '') == 'Cerrado' || resource.data.get('cerrado', false) == true;
+      return isActiveData(u)
+        && callerIsContab
+        && (!isClosed || callerIsAdmin)
+        && isValidCierreMensual(request.resource.data);
+    }
+
+    // --- Operational Domain Validators ---
+
+    function isValidKardexMovimiento(data) {
+      return data.keys().size() <= 35
+        && optStr(data, 'itemId', 128)
+        && optStr(data, 'descripcion', 500)
+        && optStr(data, 'tipoMovimiento', 60)
+        && optStr(data, 'documentoRespaldo', 200)
+        && optStr(data, 'numDocumento', 120)
+        && optStr(data, 'usuarioResponsable', 150)
+        && optStr(data, 'justificacion', 2000)
+        && optNum(data, 'cantidad', 0, 1000000000)
+        && optNum(data, 'costoUnitario', 0, 1000000000)
+        && optNum(data, 'costoTotalMovimiento', 0, 100000000000)
+        && optTs(data, 'creadoEn');
+    }
+
+    function isValidKardexConciliacion(data) {
+      return data.keys().size() <= 25
+        && optStr(data, 'auditorResponsable', 150)
+        && optStr(data, 'ubicacionAlmacen', 200)
+        && optNum(data, 'totalItemsAuditados', 0, 100000)
+        && optNum(data, 'itemsConDiferencia', 0, 100000)
+        && (!('ajustesAplicados' in data) || data.ajustesAplicados == null || data.ajustesAplicados is bool)
+        && optList(data, 'items', 5000)
+        && optTs(data, 'creadoEn');
+    }
+
+    function isValidInventarioItem(data) {
+      return data.keys().size() <= 45
+        && (!('codigo' in data) || data.codigo == null || data.codigo is number || (data.codigo is string && data.codigo.size() <= 100))
+        && optStr(data, 'descripcion', 500)
+        && optStr(data, 'descripcionZh', 500)
+        && optStr(data, 'notas', 3000)
+        && optStr(data, 'fotoUrl', 2048)
+        && optNumOrStr(data, 'stock')
+        && optNumOrStr(data, 'stockMin')
+        && optNumOrStr(data, 'totalSalidas')
+        && optNumOrStr(data, 'precio')
+        && optNumOrStr(data, 'costoPromedio')
+        && optTs(data, 'creadoEn')
+        && optTs(data, 'actualizadoEn');
+    }
+
+    function isValidActivoPesado(data) {
+      return data.keys().size() <= 45
+        && optStr(data, 'nombreEs', 300)
+        && optStr(data, 'nombreZh', 300)
+        && optStr(data, 'estado', 80)
+        && optStr(data, 'observaciones', 3000)
+        && optStr(data, 'fotoMaquinaUrl', 2048)
+        && optStr(data, 'fotoEquipoUrl', 2048)
+        && optStr(data, 'fotoPlacaUrl', 2048)
+        && optStr(data, 'polizaUrl', 2048)
+        && optNumOrStr(data, 'precio')
+        && optNumOrStr(data, 'precioBs')
+        && optNumOrStr(data, 'precioUsd')
+        && optTs(data, 'creadoEn')
+        && optTs(data, 'actualizadoEn');
+    }
+
+    function isValidAduanaDoc(data) {
+      return data.keys().size() <= 35
+        && optStr(data, 'descripcionMercaderia', 1000)
+        && optStr(data, 'blReferencia', 200)
+        && optStr(data, 'facturaReferencia', 200)
+        && optStr(data, 'listaEmpaqueReferencia', 200)
+        && optStr(data, 'dimReferencia', 200)
+        // Base64-encoded PDF payloads stored in aduana documents (up to Firestore 1MB doc cap)
+        && optStr(data, 'blUrl', 1000000)
+        && optStr(data, 'facturaUrl', 1000000)
+        && optStr(data, 'listaEmpaqueUrl', 1000000)
+        && optStr(data, 'dimUrl', 1000000)
+        && optTs(data, 'creadoEn')
+        && optTs(data, 'actualizadoEn');
+    }
+
+    function isValidSalidaDoc(data) {
+      return data.keys().size() <= 35
+        && optStr(data, 'itemId', 128)
+        && optStr(data, 'itemDescripcion', 500)
+        && optNumOrStr(data, 'cantidad')
+        && optStr(data, 'destino', 300)
+        && optStr(data, 'estado', 60)
+        && optStr(data, 'solicitante', 150)
+        && optStr(data, 'autorizadoPor', 150)
+        && optStr(data, 'motivoRechazo', 1000)
+        && optStr(data, 'observaciones', 2000)
+        && optTs(data, 'creadoEn');
+    }
+
+    function isValidOrdenDoc(data) {
+      return data.keys().size() <= 35
+        && optStr(data, 'tipo', 60)
+        && optStr(data, 'numSolicitud', 80)
+        && optStr(data, 'numero', 80)
+        && optStr(data, 'solicitante', 150)
+        && optStr(data, 'estado', 60)
+        && optList(data, 'filas', 500)
+        && optMap(data, 'firmas', 25)
+        && optNum(data, 'totalCantidad', 0, 1000000000)
+        && optNum(data, 'montoTotal', 0, 100000000000)
+        && optTs(data, 'creadoEn');
+    }
+
+    function isValidOperacionalDoc(data) {
+      return data.keys().size() <= 45
+        && optStr(data, 'nombre', 300)
+        && optStr(data, 'descripcion', 1000)
+        && optStr(data, 'observaciones', 3000)
+        && optStr(data, 'notas', 3000)
+        && optStr(data, 'estado', 80)
+        && optTs(data, 'creadoEn')
+        && optTs(data, 'actualizadoEn');
+    }
+
+    function isValidContador(data) {
+      return data.keys().hasAll(['ultimo'])
+        && data.keys().hasOnly(['ultimo'])
+        && data.ultimo is int
+        && data.ultimo >= 0
+        && data.ultimo <= 100000000;
+    }
+
+    function canUpdateContadorProfile(u) {
+      let callerIsAdmin = isSuperAdminData(u) || u.get('rol', '') == 'administrador';
+      return isActiveData(u)
+        && isValidContador(request.resource.data)
+        && (
+          callerIsAdmin
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimo'])
+            && request.resource.data.ultimo == resource.data.get('ultimo', 0) + 1
+          )
+        );
+    }
+
+    function isValidAbastecimientoSaldo(data) {
+      return data.keys().size() <= 15
+        && optNum(data, 'gasolina', 0, 100000000)
+        && optNum(data, 'diesel', 0, 100000000)
+        && optTs(data, 'ultimaActualizacion');
+    }
+
+    function isValidAbastecimientoMov(data) {
+      return data.keys().size() <= 25
+        && optStr(data, 'combustible', 50)
+        && optNum(data, 'cantidad', 0.0001, 10000000)
+        && optStr(data, 'responsable', 150)
+        && optStr(data, 'proveedor', 200)
+        && optStr(data, 'seriePlaca', 100)
+        && optStr(data, 'destino', 200)
+        && optNum(data, 'precioUnitario', 0, 1000000)
+        && optNum(data, 'precioTotal', 0, 1000000000)
+        && optStr(data, 'observaciones', 2000)
+        && optTs(data, 'creadoEn');
+    }
+
+    function isValidHistoricoCotizacion(data) {
+      return data.keys().size() <= 15
+        && optNum(data, 'precio', 0.01, 1000)
+        && (!('tendencia' in data) || data.tendencia == null || (data.tendencia is string && data.tendencia in ['UP', 'DOWN', 'STABLE']))
+        && optStr(data, 'fuente', 200)
+        && optTs(data, 'fecha');
+    }
+
+
+    // ===============================================================
+    // Security-Critical Collections (SEC-PEN-01 .. SEC-PEN-04)
+    // ===============================================================
+
+    // SEC-PEN-01: User profiles, RBAC roles & 2FA self-enrollment
     match /usuarios/{uid} {
-      allow read:   if request.auth != null;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null;
-      allow delete: if request.auth != null;
+      // Owner can always read own profile on login without circular dependency;
+      // AdminIT and Gerencia can read/list all users for User Management.
+      allow read: if isOwner(uid) || (userDocExists() && canReadAnyUsuarioProfile(userData()));
+      allow create: if userDocExists() && canCreateUsuarioProfile(userData(), request.resource.data, uid);
+      allow update: if userDocExists() && canUpdateUsuarioProfile(userData(), uid);
+      allow delete: if userDocExists() && canDeleteUsuarioProfile(userData());
     }
-    match /contadores/{id} {
-      allow read, write: if isAuth();
+
+    // SEC-PEN-03: Immutable audit trail with >60-day Admin retention purge
+    match /auditoria/{id} {
+      allow read: if hasRole(['administrador', 'gerencia', 'contabilidad']);
+      allow create: if userDocExists() && canCreateAuditoriaProfile(userData(), request.resource.data);
+      allow update: if false;
+      allow delete: if isAdmin()
+                    && ('fecha' in resource.data)
+                    && resource.data.fecha is timestamp
+                    && resource.data.fecha < request.time - duration.value(60, 'd');
     }
+
+    // Audit archive backup metadata (Admin-only creation, immutable)
+    match /backups_auditoria/{id} {
+      allow read: if hasRole(['administrador', 'gerencia', 'contabilidad']);
+      allow create: if isAdmin() && isValidBackupAuditoria(request.resource.data);
+      allow update: if false;
+      allow delete: if isSuperAdmin();
+    }
+
+    // SEC-PEN-02: System configuration (global session kill-switch & USD/BOB rate)
+    match /configuracion/{docId} {
+      allow read: if isActive();
+      allow create, update: if (
+                              (docId == 'seguridad' && isAdmin())
+                              || (docId != 'seguridad' && hasRole(['administrador', 'gerencia', 'contabilidad']))
+                            )
+                            && isValidConfiguracion(docId, request.resource.data);
+      allow delete: if isSuperAdmin();
+    }
+
+    // SEC-PEN-04: Accounting period closing / Period Locking snapshots
+    match /kardex_cierres_mensuales/{periodoId} {
+      allow read: if isActive();
+      allow create: if hasRole(['administrador', 'contabilidad'])
+                    && isValidCierreMensual(request.resource.data);
+      allow update: if userDocExists() && canUpdateCierreProfile(userData());
+      allow delete: if false;
+    }
+
+
+    // ===============================================================
+    // Operational Collections (Active Users & Module Role Guards)
+    // ===============================================================
+
+    match /maquinaria/{id} {
+      allow read: if isActive();
+      allow create, update: if puedeGestionarMaquinaria() && isValidActivoPesado(request.resource.data);
+      allow delete: if puedeGestionarMaquinaria();
+    }
+
+    match /equipos/{id} {
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidActivoPesado(request.resource.data);
+      allow delete: if isActive();
+    }
+
+    match /inventario/{id} {
+      allow read: if isActive();
+      allow create, update: if puedeEscribirInventario() && isValidInventarioItem(request.resource.data);
+      allow delete: if puedeEscribirInventario();
+    }
+
+    match /ingresos/{id} {
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOperacionalDoc(request.resource.data);
+      allow delete: if isActive();
+    }
+
+    match /salidas/{id} {
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidSalidaDoc(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /ordenes_salida/{id} {
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOrdenDoc(request.resource.data);
+      allow delete: if isActive();
+    }
+
+    match /ordenes_entrada/{id} {
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOrdenDoc(request.resource.data);
+      allow delete: if isActive();
+    }
+
+    match /aduana/{id} {
+      allow read: if puedeGestionarAduana();
+      allow create, update: if puedeGestionarAduana() && isValidAduanaDoc(request.resource.data);
+      allow delete: if puedeGestionarAduana();
+    }
+
+    match /compras_articulos/{id} {
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOperacionalDoc(request.resource.data);
+      allow delete: if isActive();
+    }
+
+    match /compras_movimientos/{id} {
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOperacionalDoc(request.resource.data);
+      allow delete: if isActive();
+    }
+
     match /compras_solicitudes/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOrdenDoc(request.resource.data);
+      allow delete: if isActive();
     }
+
     match /compras_salidas_insumos/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOrdenDoc(request.resource.data);
+      allow delete: if isActive();
     }
+
     match /compras_ingresos_material/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidOrdenDoc(request.resource.data);
+      allow delete: if isActive();
     }
+
+    match /contadores/{id} {
+      allow read: if isActive();
+      allow create: if isActive() && isValidContador(request.resource.data);
+      allow update: if userDocExists() && canUpdateContadorProfile(userData());
+      allow delete: if isAdmin();
+    }
+
     match /abastecimiento_saldos/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidAbastecimientoSaldo(request.resource.data);
+      allow delete: if isAdmin();
     }
+
     match /abastecimiento_entradas/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidAbastecimientoMov(request.resource.data);
+      allow delete: if isActive();
     }
+
     match /abastecimiento_salidas/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidAbastecimientoMov(request.resource.data);
+      allow delete: if isActive();
     }
+
     match /kardex_movimientos/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create: if isActive() && isValidKardexMovimiento(request.resource.data);
+      allow update: if isAdmin() && isValidKardexMovimiento(request.resource.data);
+      allow delete: if isAdmin();
     }
-    match /kardex_cierres_mensuales/{id} {
-      allow read, write: if isAuth();
-    }
+
     match /kardex_conciliaciones/{id} {
-      allow read, write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if isActive() && isValidKardexConciliacion(request.resource.data);
+      allow delete: if isAdmin();
     }
-    match /configuracion/{id} {
-      allow read: if isAuth();
-      allow write: if isAuth();
-    }
+
     match /historico_cotizaciones/{id} {
-      allow read: if isAuth();
-      allow write: if isAuth();
+      allow read: if isActive();
+      allow create, update: if hasRole(['administrador', 'gerencia', 'contabilidad'])
+                            && isValidHistoricoCotizacion(request.resource.data);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Default Deny — block any undefined collection or subcollection
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

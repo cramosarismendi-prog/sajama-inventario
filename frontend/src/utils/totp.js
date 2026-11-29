@@ -51,15 +51,16 @@ export function verificarCodigoTOTP(secretBase32, token) {
  * Genera N códigos de respaldo (Backup Codes) aleatorios con formato XXXX-XXXX.
  */
 export function generarCodigosRespaldo(cantidad = 8) {
-  const caracteres = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const caracteres = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // 32 caracteres sin ambigüedad (potencia de 2 -> sin sesgo módulo)
   const codigos = []
   for (let i = 0; i < cantidad; i++) {
-    let code = ''
+    const bytes = new Uint8Array(8)
+    globalThis.crypto.getRandomValues(bytes)
+    let raw = ''
     for (let j = 0; j < 8; j++) {
-      if (j === 4) code += '-'
-      code += caracteres.charAt(Math.floor(Math.random() * caracteres.length))
+      raw += caracteres[bytes[j] % caracteres.length]
     }
-    codigos.push(code)
+    codigos.push(`${raw.slice(0, 4)}-${raw.slice(4, 8)}`)
   }
   return codigos
 }

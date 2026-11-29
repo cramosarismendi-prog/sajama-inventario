@@ -55,8 +55,8 @@ function AppRoutes() {
           <Route index element={<Navigate to="/inventario" replace />} />
           <Route path="inventario"      element={<ProtectedRoute modulo="inventario">    <Inventario    /></ProtectedRoute>} />
           <Route path="kardex-contable" element={<ProtectedRoute modulo="kardex">        <KardexContable /></ProtectedRoute>} />
-          <Route path="ingresos"        element={<ProtectedRoute modulo="ingresos">      <Ingresos      /></ProtectedRoute>} />
-          <Route path="salidas"         element={<ProtectedRoute modulo="salidas">       <Salidas       /></ProtectedRoute>} />
+          <Route path="ingresos"        element={<Navigate to="/orden-entrada" replace />} />
+          <Route path="salidas"         element={<Navigate to="/orden-salida" replace />} />
           <Route path="consultas"       element={<ProtectedRoute modulo="consultas">     <Consultas     /></ProtectedRoute>} />
           <Route path="orden-salida"    element={<ProtectedRoute modulo="ordenSalida">   <OrdenSalida   /></ProtectedRoute>} />
           <Route path="orden-entrada"   element={<ProtectedRoute modulo="ordenEntrada">  <OrdenEntrada  /></ProtectedRoute>} />
@@ -67,7 +67,7 @@ function AppRoutes() {
           <Route path="lista"           element={<ProtectedRoute modulo="lista">         <Lista         /></ProtectedRoute>} />
           <Route path="reportes"        element={<ProtectedRoute modulo="reportes">      <Reportes      /></ProtectedRoute>} />
           <Route path="usuarios"        element={<ProtectedRoute modulo="usuarios">      <Usuarios      /></ProtectedRoute>} />
-          <Route path="auditoria"       element={<ProtectedRoute modulo="usuarios">      <Auditoria     /></ProtectedRoute>} />
+          <Route path="auditoria"       element={<ProtectedRoute modulo="auditoria">     <Auditoria     /></ProtectedRoute>} />
           <Route path="importar"        element={<ProtectedRoute modulo="importar">      <ImportarExcel /></ProtectedRoute>} />
           <Route path="scanner"         element={<ProtectedRoute modulo="importar">      <ScannerQR     /></ProtectedRoute>} />
           <Route path="compras"         element={<ProtectedRoute modulo="compras">       <Compras       /></ProtectedRoute>} />

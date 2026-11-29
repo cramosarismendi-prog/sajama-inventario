@@ -21,7 +21,7 @@ import {
 import { useForm } from 'react-hook-form'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
-import * as XLSX from 'xlsx'
+import XLSX from 'xlsx-js-style'
 import toast from 'react-hot-toast'
 
 const CATEGORIAS_COMPRA = [

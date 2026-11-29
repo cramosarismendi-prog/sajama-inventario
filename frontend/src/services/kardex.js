@@ -77,17 +77,24 @@ export async function verificarPeriodoBloqueado(fechaStr) {
     const periodo = fechaStr ? fechaStr.substring(0, 7) : format(new Date(), 'yyyy-MM')
     const cierreRef = doc(db, COL_CIERRES, periodo)
     const cierreSnap = await getDoc(cierreRef)
-    if (cierreSnap.exists() && cierreSnap.data().estado === 'Cerrado') {
+    if (cierreSnap.exists() && (cierreSnap.data().estado === 'Cerrado' || cierreSnap.data().cerrado === true)) {
       return {
         bloqueado: true,
         periodo,
-        cierre: cierreSnap.data()
+        cierre: cierreSnap.data(),
+        motivo: `El periodo contable ${periodo} se encuentra CERRADO y BLOQUEADO.`
       }
     }
     return { bloqueado: false, periodo }
   } catch (err) {
-    console.error('Error al verificar period locking:', err)
-    return { bloqueado: false }
+    console.error('Error al verificar period locking (bloqueado en modo fail-safe):', err)
+    const periodo = fechaStr ? fechaStr.substring(0, 7) : format(new Date(), 'yyyy-MM')
+    return {
+      bloqueado: true,
+      error: true,
+      periodo,
+      motivo: 'No se pudo verificar el estado del cierre mensual. Operación bloqueada por seguridad contable.'
+    }
   }
 }
 
@@ -126,7 +133,13 @@ export async function registrarMovimientoKardex({
 
   const metaTipo = TIPOS_MOVIMIENTO.find(t => t.id === tipoMovimiento) || { signo: 1, label: tipoMovimiento }
   const cantNum = Math.abs(Number(cantidad) || 0)
-  const costoUnitNum = Number(costoUnitario) !== undefined && costoUnitario !== '' ? Number(costoUnitario) : costoAnterior
+  const tieneCostoValido =
+    costoUnitario !== undefined &&
+    costoUnitario !== null &&
+    costoUnitario !== '' &&
+    Number.isFinite(Number(costoUnitario)) &&
+    Number(costoUnitario) >= 0
+  const costoUnitNum = tieneCostoValido ? Number(costoUnitario) : costoAnterior
   const costoTotalMov = cantNum * costoUnitNum
 
   let deltaStock = 0

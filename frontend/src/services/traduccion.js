@@ -74,7 +74,7 @@ const DICCIONARIO = {
   'lateral de balde':          '铲斗侧刃',
   'cuchilla':                  '刀片',
   'cuchilla de bulldozer':     '推土机刀片',
-  'balde':                     '铲斗',
+  'balde de excavadora':       '铲斗',
   'cantonera':                 '角铁护板',
 
   // ── Motor y componentes ───────────────────────────────────────────────
@@ -226,7 +226,7 @@ const DICCIONARIO = {
   'nota adhesiva':             '便利贴',
   'notas adhesivas':           '便利贴',
   'separador':                 '文件分隔页',
-  'sello':                     '印章',
+  'sello de oficina':          '印章',
   'tinta para sello':          '印油',
   'almohadilla de tinta':      '印台',
 

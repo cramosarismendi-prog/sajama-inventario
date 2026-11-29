@@ -24,7 +24,7 @@ import { Badge } from '../components/ui/Badge'
 import { PageLoader } from '../components/ui/Spinner'
 import { format, parseISO } from 'date-fns'
 import toast from 'react-hot-toast'
-import * as XLSX from 'xlsx'
+import XLSX from 'xlsx-js-style'
 
 export default function KardexContable() {
   const { t, i18n } = useTranslation()

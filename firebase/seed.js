@@ -3,13 +3,19 @@ const {
   getFirestore, connectFirestoreEmulator,
   collection, doc, setDoc, addDoc, getDocs, deleteDoc, query
 } = require('firebase/firestore')
-const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } = require('firebase/auth')
+const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } = require('firebase/auth')
 
 const app  = initializeApp({ projectId: 'sajama-inventario', apiKey: 'demo-key' })
 const db   = getFirestore(app)
 const auth = getAuth(app)
 connectFirestoreEmulator(db,   'localhost', 8090)
 connectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true })
+
+const USUARIOS_LOCALES = [
+  { nombre: 'Administrador',          email: 'admin@sajama.com',      password: 'admin123',   rol: 'administrador' },
+  { nombre: 'Almacenero (Local)',     email: 'almacenero@sajama.com', password: 'almacen123', rol: 'almacenero'    },
+  { nombre: 'Taller Mecánico (Local)', email: 'taller@sajama.com',    password: 'taller123',  rol: 'taller'        },
+]
 
 const INVENTARIO = [
   { codigo:1,  descripcion:'Filtro de combustible',     descripcionZh:'燃油滤清器',   modelo:'11214484',      serie:'',           categoria:'Repuestos', unidad:'pieza', stock:0,   stockMin:5,  precio:0    },
@@ -35,19 +41,40 @@ const INVENTARIO = [
 ]
 
 async function seed() {
-  console.log('\n Cargando datos iniciales SAJAMA 4x4...')
+  console.log('\n Cargando datos iniciales SAJAMA 4x4 (SOLO ENTORNO LOCAL / EMULADORES)...')
 
-  // Usuario admin
-  try {
-    const cred = await createUserWithEmailAndPassword(auth, 'admin@sajama.com', 'admin123')
-    await setDoc(doc(db, 'usuarios', cred.user.uid), {
-      nombre:'Administrador', email:'admin@sajama.com', rol:'administrador', activo:true,
-    })
-    console.log('OK Usuario admin creado: admin@sajama.com / admin123')
-  } catch(e) {
-    if (e.code === 'auth/email-already-in-use') console.log('Usuario admin ya existe')
-    else console.error('Error creando admin:', e.message)
+  // Crear o verificar usuarios locales (Admin, Almacenero, Taller)
+  for (const u of USUARIOS_LOCALES) {
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, u.email, u.password)
+      await setDoc(doc(db, 'usuarios', cred.user.uid), {
+        uid: cred.user.uid,
+        nombre: u.nombre,
+        email: u.email,
+        rol: u.rol,
+        activo: true,
+        creadoEn: new Date(),
+      }, { merge: true })
+      console.log(`OK Usuario creado [${u.rol}]: ${u.email} / ${u.password}`)
+    } catch (e) {
+      if (e.code === 'auth/email-already-in-use') {
+        const cred = await signInWithEmailAndPassword(auth, u.email, u.password)
+        await setDoc(doc(db, 'usuarios', cred.user.uid), {
+          uid: cred.user.uid,
+          nombre: u.nombre,
+          email: u.email,
+          rol: u.rol,
+          activo: true,
+        }, { merge: true })
+        console.log(`OK Usuario ya existia [${u.rol}] (perfil verificado): ${u.email}`)
+      } else {
+        console.error(`Error creando ${u.email}:`, e.message)
+      }
+    }
   }
+
+  // Asegurar sesion como Administrador para escribir en inventario segun firestore.rules
+  await signInWithEmailAndPassword(auth, 'admin@sajama.com', 'admin123')
 
   // Limpiar inventario anterior
   console.log('Limpiando inventario anterior...')
@@ -62,10 +89,12 @@ async function seed() {
       creadoPor:'seed', actualizadoEn:new Date(), creadoEn:new Date(),
     })
   }
+  await signOut(auth)
   console.log('OK ' + INVENTARIO.length + ' items cargados con descripcion en chino y serie')
   console.log('\nListo! Abre http://localhost:3000')
-  console.log('   Email:    admin@sajama.com')
-  console.log('   Password: admin123')
+  console.log('   Admin:      admin@sajama.com      / admin123')
+  console.log('   Almacenero: almacenero@sajama.com / almacen123')
+  console.log('   Taller:     taller@sajama.com     / taller123')
   process.exit(0)
 }
 

@@ -111,7 +111,7 @@ export default function Salidas() {
 
   const handleAprobar = async (s) => {
     try {
-      await aprobarSalida(s.id, s.itemId, s.cantidad, perfil.nombre)
+      await aprobarSalida(s.id, s.itemId, s.cantidad, s.itemDescripcion, perfil.nombre, perfil.rol)
       toast.success(isZh ? '出库审核通过，库存已扣减' : 'Salida aprobada y stock descontado')
     } catch (e) { toast.error((isZh ? '审批出错: ' : 'Error al aprobar: ') + e.message) }
   }
