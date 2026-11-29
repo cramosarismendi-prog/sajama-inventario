@@ -1,2 +1,12 @@
 User-agent: *
-Disallow: /
+Allow: /login
+Disallow: /inventario
+Disallow: /kardex-contable
+Disallow: /consultas
+Disallow: /usuarios
+Disallow: /auditoria
+Disallow: /aduana
+Disallow: /maquinaria
+Disallow: /equipos
+Disallow: /abastecimiento
+Disallow: /reportes
