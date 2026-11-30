@@ -45,7 +45,9 @@ service cloud.firestore {
     //     closed periods ('Cerrado' or cerrado==true) reopenable by Admin only; Delete: false
     //
     // Operational Collections (20):
-    //   - inventario, maquinaria (write: administrador, gerencia, almacenero)
+    //   - inventario (create/delete: administrador, gerencia, almacenero; update: writers,
+    //     permisosPersonalizados.inventario.editar, or active-user stock-only updates for OrdenSalida/OrdenEntrada)
+    //   - maquinaria (write: administrador, gerencia, almacenero)
     //   - aduana (read/write: administrador, gerencia, almacenero, aduanas; stores PDF base64)
     //   - equipos, ingresos, salidas (no delete), ordenes_salida, ordenes_entrada,
     //     compras_articulos, compras_movimientos, compras_solicitudes, compras_salidas_insumos,
@@ -168,16 +170,32 @@ service cloud.firestore {
       return v == null || (v is number && v >= minVal && v <= maxVal);
     }
 
+    // Accepts null, any number (including legacy IEEE 754 NaN written by valueAsNumber),
+    // or a bounded numeric string so operational updates never fail on legacy records.
     function optNumOrStr(data, field) {
       let v = data.get(field, null);
       return v == null
-        || (v is number && v >= -1000000000 && v <= 100000000000)
-        || (v is string && v.size() <= 32);
+        || v is number
+        || (v is string && v.size() <= 64);
     }
 
     function optTs(data, field) {
       let v = data.get(field, null);
       return v == null || v is timestamp;
+    }
+
+    // Accepts null, Firestore Timestamp, or legacy ISO date string (bounded <= 64 chars)
+    function optDateOrTs(data, field) {
+      let v = data.get(field, null);
+      return v == null || v is timestamp || (v is string && v.size() <= 64);
+    }
+
+    function hasCustomPerm(u, modulo, accion) {
+      let perms = u.get('permisosPersonalizados', null);
+      return perms is map
+        && (modulo in perms)
+        && perms[modulo] is map
+        && perms[modulo].get(accion, false) == true;
     }
 
     function optList(data, field, maxSize) {
@@ -408,7 +426,7 @@ service cloud.firestore {
         && optNum(data, 'cantidad', 0, 1000000000)
         && optNum(data, 'costoUnitario', 0, 1000000000)
         && optNum(data, 'costoTotalMovimiento', 0, 100000000000)
-        && optTs(data, 'creadoEn');
+        && optDateOrTs(data, 'creadoEn');
     }
 
     function isValidKardexConciliacion(data) {
@@ -419,23 +437,41 @@ service cloud.firestore {
         && optNum(data, 'itemsConDiferencia', 0, 100000)
         && (!('ajustesAplicados' in data) || data.ajustesAplicados == null || data.ajustesAplicados is bool)
         && optList(data, 'items', 5000)
-        && optTs(data, 'creadoEn');
+        && optDateOrTs(data, 'creadoEn');
     }
 
     function isValidInventarioItem(data) {
       return data.keys().size() <= 45
         && (!('codigo' in data) || data.codigo == null || data.codigo is number || (data.codigo is string && data.codigo.size() <= 100))
-        && optStr(data, 'descripcion', 500)
-        && optStr(data, 'descripcionZh', 500)
+        && optStr(data, 'descripcion', 1000)
+        && optStr(data, 'descripcionZh', 1000)
         && optStr(data, 'notas', 3000)
-        && optStr(data, 'fotoUrl', 2048)
+        // Base64 fallback images historically stored on some production records
+        && optStr(data, 'fotoUrl', 1000000)
         && optNumOrStr(data, 'stock')
         && optNumOrStr(data, 'stockMin')
         && optNumOrStr(data, 'totalSalidas')
         && optNumOrStr(data, 'precio')
         && optNumOrStr(data, 'costoPromedio')
-        && optTs(data, 'creadoEn')
-        && optTs(data, 'actualizadoEn');
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
+    }
+
+    function isStockOnlyInventarioUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['stock', 'totalSalidas', 'actualizadoEn'])
+        && (!changed.hasAny(['stock']) || request.resource.data.get('stock', null) is number)
+        && (!changed.hasAny(['totalSalidas']) || request.resource.data.get('totalSalidas', null) is number)
+        && (!changed.hasAny(['actualizadoEn']) || request.resource.data.get('actualizadoEn', null) is timestamp);
+    }
+
+    function canUpdateInventarioProfile(u) {
+      let isWriter = isSuperAdminData(u)
+        || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero']
+        || hasCustomPerm(u, 'inventario', 'editar');
+      return isActiveData(u)
+        && (isWriter || isStockOnlyInventarioUpdate())
+        && isValidInventarioItem(request.resource.data);
     }
 
     function isValidActivoPesado(data) {
@@ -444,15 +480,16 @@ service cloud.firestore {
         && optStr(data, 'nombreZh', 300)
         && optStr(data, 'estado', 80)
         && optStr(data, 'observaciones', 3000)
-        && optStr(data, 'fotoMaquinaUrl', 2048)
-        && optStr(data, 'fotoEquipoUrl', 2048)
-        && optStr(data, 'fotoPlacaUrl', 2048)
-        && optStr(data, 'polizaUrl', 2048)
+        // Base64 fallback photos/PDFs historically stored on some production records
+        && optStr(data, 'fotoMaquinaUrl', 1000000)
+        && optStr(data, 'fotoEquipoUrl', 1000000)
+        && optStr(data, 'fotoPlacaUrl', 1000000)
+        && optStr(data, 'polizaUrl', 1000000)
         && optNumOrStr(data, 'precio')
         && optNumOrStr(data, 'precioBs')
         && optNumOrStr(data, 'precioUsd')
-        && optTs(data, 'creadoEn')
-        && optTs(data, 'actualizadoEn');
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
     }
 
     function isValidAduanaDoc(data) {
@@ -467,8 +504,8 @@ service cloud.firestore {
         && optStr(data, 'facturaUrl', 1000000)
         && optStr(data, 'listaEmpaqueUrl', 1000000)
         && optStr(data, 'dimUrl', 1000000)
-        && optTs(data, 'creadoEn')
-        && optTs(data, 'actualizadoEn');
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
     }
 
     function isValidSalidaDoc(data) {
@@ -482,7 +519,8 @@ service cloud.firestore {
         && optStr(data, 'autorizadoPor', 150)
         && optStr(data, 'motivoRechazo', 1000)
         && optStr(data, 'observaciones', 2000)
-        && optTs(data, 'creadoEn');
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
     }
 
     function isValidOrdenDoc(data) {
@@ -494,9 +532,10 @@ service cloud.firestore {
         && optStr(data, 'estado', 60)
         && optList(data, 'filas', 500)
         && optMap(data, 'firmas', 25)
-        && optNum(data, 'totalCantidad', 0, 1000000000)
-        && optNum(data, 'montoTotal', 0, 100000000000)
-        && optTs(data, 'creadoEn');
+        && optNumOrStr(data, 'totalCantidad')
+        && optNumOrStr(data, 'montoTotal')
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
     }
 
     function isValidOperacionalDoc(data) {
@@ -506,13 +545,13 @@ service cloud.firestore {
         && optStr(data, 'observaciones', 3000)
         && optStr(data, 'notas', 3000)
         && optStr(data, 'estado', 80)
-        && optTs(data, 'creadoEn')
-        && optTs(data, 'actualizadoEn');
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
     }
 
     function isValidContador(data) {
-      return data.keys().hasAll(['ultimo'])
-        && data.keys().hasOnly(['ultimo'])
+      return data.keys().size() <= 10
+        && ('ultimo' in data)
         && data.ultimo is int
         && data.ultimo >= 0
         && data.ultimo <= 100000000;
@@ -520,13 +559,15 @@ service cloud.firestore {
 
     function canUpdateContadorProfile(u) {
       let callerIsAdmin = isSuperAdminData(u) || u.get('rol', '') == 'administrador';
+      let prev = resource.data.get('ultimo', 0);
+      let expectedNext = prev is int ? prev + 1 : 1;
       return isActiveData(u)
         && isValidContador(request.resource.data)
         && (
           callerIsAdmin
           || (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimo'])
-            && request.resource.data.ultimo == resource.data.get('ultimo', 0) + 1
+            && request.resource.data.ultimo == expectedNext
           )
         );
     }
@@ -535,7 +576,8 @@ service cloud.firestore {
       return data.keys().size() <= 15
         && optNum(data, 'gasolina', 0, 100000000)
         && optNum(data, 'diesel', 0, 100000000)
-        && optTs(data, 'ultimaActualizacion');
+        && optDateOrTs(data, 'ultimaActualizacion')
+        && optDateOrTs(data, 'actualizadoEn');
     }
 
     function isValidAbastecimientoMov(data) {
@@ -549,7 +591,8 @@ service cloud.firestore {
         && optNum(data, 'precioUnitario', 0, 1000000)
         && optNum(data, 'precioTotal', 0, 1000000000)
         && optStr(data, 'observaciones', 2000)
-        && optTs(data, 'creadoEn');
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
     }
 
     function isValidHistoricoCotizacion(data) {
@@ -633,7 +676,8 @@ service cloud.firestore {
 
     match /inventario/{id} {
       allow read: if isActive();
-      allow create, update: if puedeEscribirInventario() && isValidInventarioItem(request.resource.data);
+      allow create: if puedeEscribirInventario() && isValidInventarioItem(request.resource.data);
+      allow update: if userDocExists() && canUpdateInventarioProfile(userData());
       allow delete: if puedeEscribirInventario();
     }
 

@@ -165,7 +165,15 @@ export default function FormItem({ item, onGuardar, onCancelar }) {
       } catch (e) { console.warn('Error foto:', e.message) }
       finally { setSubiendo(false) }
     }
-    await onGuardar({ ...data, fotoUrl })
+    const cleanNum = (val, fallback = 0) => (typeof val === 'number' && Number.isFinite(val)) ? val : (val === '' || val === null || val === undefined || Number.isNaN(Number(val)) ? fallback : Number(val))
+    const sanitized = {
+      ...data,
+      fotoUrl,
+      precio: cleanNum(data.precio, 0),
+      stockMin: cleanNum(data.stockMin, 5),
+      ...(item ? { stock: cleanNum(data.stock, Number(item.stock) || 0) } : { stockInicial: cleanNum(data.stockInicial, 0) }),
+    }
+    await onGuardar(sanitized)
   }
 
   const traducirManual = async () => {
