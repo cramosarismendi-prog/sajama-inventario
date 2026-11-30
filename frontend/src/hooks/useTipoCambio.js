@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore'
 import { db } from '../services/firebase'
 
@@ -64,16 +64,21 @@ export async function consultarApiDolarEnVivo(modo = 'oficial') {
   return { valor: 9.83, fuente: 'Banco Central de Bolivia (BCB Oficial)', tipo: 'oficial' }
 }
 
-export function useTipoCambio() {
+export function useTipoCambio({ canWrite = false } = {}) {
   const [tipoCambio, setTipoCambio] = useState(DEFAULT_TIPO_CAMBIO)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const latestDataRef = useRef(null)
+  const canWriteRef = useRef(canWrite)
+  canWriteRef.current = canWrite
 
   useEffect(() => {
     const docRef = doc(db, 'configuracion', 'tipoCambio')
 
     // Función encargada de validar y auto-sincronizar si el precio varió en la API oficial
+    // Solo escribe en Firestore si el usuario actual tiene rol autorizado (admin/gerencia/contabilidad)
     const sincronizarEnVivo = async (dataActual) => {
+      if (!canWriteRef.current) return
       if (dataActual?.esManual) return // Respetar ajuste manual si fue fijado
 
       const modoDeseado = dataActual?.fuente?.includes('Binance') ? 'binance' : 'oficial'
@@ -112,6 +117,7 @@ export function useTipoCambio() {
       (snapshot) => {
         if (snapshot.exists()) {
           const data = snapshot.data()
+          latestDataRef.current = data
           setTipoCambio({
             precioActual: data.precioActual ?? DEFAULT_TIPO_CAMBIO.precioActual,
             precioAnterior: data.precioAnterior ?? DEFAULT_TIPO_CAMBIO.precioAnterior,
@@ -126,10 +132,11 @@ export function useTipoCambio() {
           })
           setLoading(false)
 
-          // Auto-sincronizar en segundo plano
+          // Auto-sincronizar en segundo plano solo si el usuario puede escribir
           sincronizarEnVivo(data)
         } else {
           // Si el documento aún no existe en Firestore
+          latestDataRef.current = null
           sincronizarEnVivo(null)
           setTipoCambio(DEFAULT_TIPO_CAMBIO)
           setLoading(false)
@@ -142,16 +149,16 @@ export function useTipoCambio() {
       }
     )
 
-    // Intervalo de auto-verificación cada 5 minutos
+    // Intervalo de auto-verificación cada 5 minutos usando la referencia viva (evita stale closure)
     const timerInterval = setInterval(() => {
-      sincronizarEnVivo(tipoCambio)
+      sincronizarEnVivo(latestDataRef.current)
     }, 5 * 60 * 1000)
 
     return () => {
       unsubscribe()
       clearInterval(timerInterval)
     }
-  }, [])
+  }, [canWrite])
 
   // Conversiones utilitarias
   const convertirBsAUsd = (montoBs) => {

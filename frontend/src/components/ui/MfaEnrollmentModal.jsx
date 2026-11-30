@@ -81,6 +81,10 @@ export function MfaEnrollmentModal({ open, onClose, esObligatorio = false }) {
 
   const handleImprimirCodigos = () => {
     const vent = window.open('', '_blank', 'width=1100,height=750')
+    if (!vent) {
+      toast.error('Tu navegador bloqueó la ventana de impresión. Permite las ventanas emergentes e intenta nuevamente.')
+      return
+    }
     vent.document.write(`
       <html>
         <head>

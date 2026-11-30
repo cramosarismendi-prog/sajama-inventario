@@ -4,6 +4,8 @@ import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveCo
 import { getItems } from '../services/inventario'
 import { getSalidas } from '../services/salidas'
 import { getIngresos } from '../services/ingresos'
+import { db } from '../services/firebase'
+import { collection, getDocs } from 'firebase/firestore'
 import { PageLoader } from '../components/ui/Spinner'
 import { Download } from 'lucide-react'
 import { exportarInventarioExcel } from '../utils/exportar'
@@ -19,9 +21,24 @@ export default function Reportes() {
   const [loading,  setLoading]  = useState(true)
 
   useEffect(() => {
-    Promise.all([getItems(), getSalidas(), getIngresos()]).then(([i, s, g]) => {
-      setItems(i); setSalidas(s); setIngresos(g); setLoading(false)
-    })
+    Promise.all([
+      getItems().catch(() => []),
+      getSalidas().catch(() => []),
+      getIngresos().catch(() => []),
+      getDocs(collection(db, 'ordenes_salida')).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => []),
+      getDocs(collection(db, 'ordenes_entrada')).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => []),
+    ])
+      .then(([i, sLegacy, gLegacy, oSal, oEnt]) => {
+        setItems(i)
+        // Si existen órdenes actuales (módulos activos), combinarlas sin perder registros legacy
+        const salidasCombinadas = oSal.length > 0
+          ? [...oSal.map(o => ({ ...o, destino: (o.unidadSolicitante || '').toLowerCase() })), ...sLegacy]
+          : sLegacy
+        const ingresosCombinados = oEnt.length > 0 ? [...oEnt, ...gLegacy] : gLegacy
+        setSalidas(salidasCombinadas)
+        setIngresos(ingresosCombinados)
+      })
+      .finally(() => setLoading(false))
   }, [])
 
   if (loading) return <PageLoader />

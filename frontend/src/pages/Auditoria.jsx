@@ -287,7 +287,8 @@ function RenderizarComparacionCambios({ datosAntes, datosDespues }) {
 export default function Auditoria() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil } = useAuth()
+  const { perfil, esSuperAdmin } = useAuth()
+  const esAdmin = Boolean(esSuperAdmin || perfil?.rol === 'administrador')
   const [tab, setTab]           = useState('logs') // 'logs' | 'backups'
   const [logs, setLogs]         = useState([])
   const [backups, setBackups]   = useState([])
@@ -312,20 +313,22 @@ export default function Auditoria() {
       setLoading(false)
     }, 300)
 
-    // Verificar si corresponde ejecutar el backup automático semanal
-    verificarYEjecutarBackupSemanalAuto().then(res => {
-      if (res?.ok && res?.count > 0) {
-        toast.success(
-          isZh
-            ? `⚡ 每周备份已执行：已归档并清理 ${res.count} 条早期记录 (>60天)。`
-            : `⚡ Backup Semanal Ejecutado: Se archivaron y depuraron ${res.count} registros antiguos (>60 días).`,
-          { duration: 6000 }
-        )
-      }
-    })
+    // Verificar si corresponde ejecutar el backup automático semanal (solo administradores tienen permiso de escritura en Storage/backups)
+    if (esAdmin) {
+      verificarYEjecutarBackupSemanalAuto().then(res => {
+        if (res?.ok && res?.count > 0) {
+          toast.success(
+            isZh
+              ? `⚡ 每周备份已执行：已归档并清理 ${res.count} 条早期记录 (>60天)。`
+              : `⚡ Backup Semanal Ejecutado: Se archivaron y depuraron ${res.count} registros antiguos (>60 días).`,
+            { duration: 6000 }
+          )
+        }
+      })
+    }
 
     return unsub
-  }, [])
+  }, [esAdmin])
 
   useEffect(() => {
     if (tab === 'backups') {
@@ -361,7 +364,7 @@ export default function Auditoria() {
         )
         cargarBackups()
       } else {
-        toast.info(res.mensaje || (isZh ? '没有符合清理条件的早期记录。' : 'No hay registros antiguos para depurar.'))
+        toast(res.mensaje || (isZh ? '没有符合清理条件的早期记录。' : 'No hay registros antiguos para depurar.'), { icon: 'ℹ️' })
       }
     } catch (e) {
       toast.error((isZh ? '备份过程中出错: ' : 'Error durante el backup: ') + e.message)
@@ -634,13 +637,15 @@ export default function Auditoria() {
                 </p>
               </div>
 
-              <button
-                onClick={handleEjecutarBackupManual}
-                disabled={ejecutandoBackup}
-                className="btn-primary bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-xs px-4 py-2">
-                {ejecutandoBackup ? <Loader2 size={14} className="animate-spin inline mr-1"/> : <HardDrive size={14} className="inline mr-1"/>}
-                {ejecutandoBackup ? (isZh ? '正在执行备份...' : 'Ejecutando Backup...') : (isZh ? '立即执行每周备份' : 'Ejecutar Backup Semanal Ahora')}
-              </button>
+              {esAdmin && (
+                <button
+                  onClick={handleEjecutarBackupManual}
+                  disabled={ejecutandoBackup}
+                  className="btn-primary bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-xs px-4 py-2">
+                  {ejecutandoBackup ? <Loader2 size={14} className="animate-spin inline mr-1"/> : <HardDrive size={14} className="inline mr-1"/>}
+                  {ejecutandoBackup ? (isZh ? '正在执行备份...' : 'Ejecutando Backup...') : (isZh ? '立即执行每周备份' : 'Ejecutar Backup Semanal Ahora')}
+                </button>
+              )}
             </div>
           </div>
 

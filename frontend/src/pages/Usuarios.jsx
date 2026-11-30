@@ -273,14 +273,14 @@ function EditarPermisos({ usuario, onCerrar }) {
 export default function Usuarios() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil, resetearMfaUsuario, esAdminIT, esSuperAdmin, cerrarTodasLasSesiones, tienePermiso } = useAuth()
+  const { perfil, resetearMfaUsuario, esAdminIT, esSuperAdmin, cerrarTodasLasSesiones, puede } = useAuth()
   const [usuarios,      setUsuarios]      = useState([])
   const [loading,       setLoading]       = useState(true)
   const [modalCrear,    setModalCrear]    = useState(false)
   const [modalPermisos, setModalPermisos] = useState(null)
   const [delUsuario,    setDelUsuario]    = useState(null)
 
-  const puedeEditarUsuarios = tienePermiso('usuarios', 'editar') || perfil?.rol === 'administrador' || esSuperAdmin
+  const puedeEditarUsuarios = Boolean(esSuperAdmin || esAdminIT || puede('usuarios', 'editar') || puede('usuarios', 'crear'))
   const soloLectura = !puedeEditarUsuarios
 
   useEffect(() => {
@@ -505,11 +505,13 @@ export default function Usuarios() {
                       <div className="flex gap-1.5">
                         {puedeEditarUsuarios && (
                           <>
-                            <button onClick={() => setModalPermisos(u)}
-                              className="p-1.5 rounded-lg hover:bg-primary-pale text-primary transition-colors"
-                              title={isZh ? '配置权限与IT负责人' : 'Editar permisos y asignación IT'}>
-                              <Settings size={14}/>
-                            </button>
+                            {(!esUsuarioAdmin || esSuperAdmin) && (
+                              <button onClick={() => setModalPermisos(u)}
+                                className="p-1.5 rounded-lg hover:bg-primary-pale text-primary transition-colors"
+                                title={isZh ? '配置权限与IT负责人' : 'Editar permisos y asignación IT'}>
+                                <Settings size={14}/>
+                              </button>
+                            )}
                             {u.mfaHabilitado && esSuperAdmin && (
                               <button onClick={() => handleResetMfa(u)}
                                 className="p-1.5 rounded-lg hover:bg-amber-50 text-amber-600 transition-colors"

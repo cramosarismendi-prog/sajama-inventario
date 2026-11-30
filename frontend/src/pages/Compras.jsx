@@ -22,6 +22,7 @@ import { useForm } from 'react-hook-form'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
 import XLSX from 'xlsx-js-style'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 import toast from 'react-hot-toast'
 
 const CATEGORIAS_COMPRA = [
@@ -195,9 +196,7 @@ window.onload = () => {
 <\/script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=750')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=750')
 }
 
 // ── Formulario genérico reutilizado por las 3 modalidades (crear o editar) ──
@@ -232,12 +231,13 @@ function FormularioGenerico({
 
   const [filas, setFilas] = useState(filasIniciales)
 
-  useEffect(() => {
-    // Solo genera número nuevo si es un formulario NUEVO (sin registro existente)
-    if (!registroExistente) {
-      generarNumero().then(n => { numRef.current = n; setNumero(n) }).catch(() => setNumero('ERROR'))
-    }
-  }, [])
+  const asegurarNumero = async () => {
+    if (numRef.current) return numRef.current
+    const n = await generarNumero().catch(() => 'ERROR')
+    numRef.current = n
+    setNumero(n)
+    return n
+  }
 
   const actualizarFila = (idx, campo, valor) => {
     setFilas(prev => { const n = [...prev]; n[idx] = { ...n[idx], [campo]: valor }; return n })
@@ -267,8 +267,9 @@ function FormularioGenerico({
     if (filasValidas.length === 0) { toast.error(isZh ? '请至少添加一项物料' : 'Agrega al menos un ítem'); return }
     setGuardando(true)
     try {
+      const numeroActual = await asegurarNumero()
       const payload = {
-        numero: numRef.current, fecha, departamento, solicitante,
+        numero: numeroActual, fecha, departamento, solicitante,
         ...(incluyeEntregadoPor ? { entregadoPor } : {}),
         filas: filasValidas.map(f => ({ ...f, total: (Number(f.cantidad) || 0) * (Number(f.precio) || 0) })),
         montoTotal, estado: 'emitido',
@@ -282,7 +283,7 @@ function FormularioGenerico({
         })
         await registrarAccion({
           usuario: perfil?.nombre, rol: perfil?.rol, modulo: 'Compras', accion: 'EDITAR',
-          detalle: `${titulo} N° ${numRef.current}: actualizado — ${filasValidas.length} ítem(s), ${montoTotal} Bs`,
+          detalle: `${titulo} N° ${numeroActual}: actualizado — ${filasValidas.length} ítem(s), ${montoTotal} Bs`,
         })
         toast.success(isZh ? `${tituloZh || titulo} 更新成功` : `${titulo} actualizado correctamente`)
       } else {
@@ -294,7 +295,7 @@ function FormularioGenerico({
         docIdRef.current = ref.id
         await registrarAccion({
           usuario: perfil?.nombre, rol: perfil?.rol, modulo: 'Compras', accion: 'CREAR',
-          detalle: `${titulo} N° ${numRef.current}: ${filasValidas.length} ítem(s) — ${montoTotal} Bs`,
+          detalle: `${titulo} N° ${numeroActual}: ${filasValidas.length} ítem(s) — ${montoTotal} Bs`,
         })
         toast.success(isZh ? `${tituloZh || titulo} 保存成功` : `${titulo} guardado correctamente`)
       }
@@ -303,9 +304,10 @@ function FormularioGenerico({
     setGuardando(false)
   }
 
-  const imprimir = () => {
+  const imprimir = async () => {
+    const numeroActual = await asegurarNumero()
     imprimirFormularioGenerico({
-      tituloEs: titulo, tituloZh, numero: numRef.current, fecha, departamento, solicitante, entregadoPor,
+      tituloEs: titulo, tituloZh, numero: numeroActual, fecha, departamento, solicitante, entregadoPor,
       incluyeModelo, incluyeEntregadoPor, filas, montoTotal,
       firmaIzqEs, firmaIzqZh, firmaDerEs, firmaDerZh,
     })
@@ -506,7 +508,7 @@ function FormSalida({ articulo, onGuardar, onCancelar }) {
 export default function Compras() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil } = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
   const [articulos,    setArticulos]    = useState([])
   const [movimientos,  setMovimientos]  = useState([])
   const [solicitudes,       setSolicitudes]       = useState([])
@@ -533,34 +535,49 @@ export default function Compras() {
   const [artSalida,    setArtSalida]    = useState(null)
 
   useEffect(() => {
+    const onErr = (nombre) => (err) => {
+      console.warn(`Error cargando ${nombre}:`, err.message)
+      if (nombre === 'compras_articulos') setLoading(false)
+    }
     const unsubA = onSnapshot(
       query(collection(db, 'compras_articulos'), orderBy('nombre')),
-      snap => { setArticulos(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false) }
+      snap => { setArticulos(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false) },
+      onErr('compras_articulos')
     )
     const unsubM = onSnapshot(
       query(collection(db, 'compras_movimientos'), orderBy('creadoEn', 'desc')),
-      snap => setMovimientos(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setMovimientos(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      onErr('compras_movimientos')
     )
     const unsubS = onSnapshot(
       query(collection(db, 'compras_solicitudes'), orderBy('creadoEn', 'desc')),
-      snap => setSolicitudes(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setSolicitudes(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      onErr('compras_solicitudes')
     )
     const unsubSI = onSnapshot(
       query(collection(db, 'compras_salidas_insumos'), orderBy('creadoEn', 'desc')),
-      snap => setSalidasInsumos(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setSalidasInsumos(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      onErr('compras_salidas_insumos')
     )
     const unsubIM = onSnapshot(
       query(collection(db, 'compras_ingresos_material'), orderBy('creadoEn', 'desc')),
-      snap => setIngresosMaterial(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setIngresosMaterial(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      onErr('compras_ingresos_material')
     )
     return () => { unsubA(); unsubM(); unsubS(); unsubSI(); unsubIM() }
   }, [])
 
   const guardarArticulo = async (data) => {
     try {
+      const cleanNum = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v)) ? v : (v === '' || v == null || Number.isNaN(Number(v)) ? fallback : Number(v))
+      const payloadLimpio = {
+        ...data,
+        stockMin: cleanNum(data.stockMin, 0),
+        precio: cleanNum(data.precio, 0),
+      }
       if (editArt) {
         await updateDoc(doc(db, 'compras_articulos', editArt.id), {
-          ...data, actualizadoEn: serverTimestamp(), actualizadoPor: perfil?.nombre
+          ...payloadLimpio, actualizadoEn: serverTimestamp(), actualizadoPor: perfil?.nombre
         })
         await registrarAccion({ usuario: perfil?.nombre, rol: perfil?.rol,
           modulo: 'Compras', accion: 'EDITAR', detalle: `Editó artículo: ${data.nombre}` })
@@ -642,7 +659,8 @@ export default function Compras() {
            (!catFiltro || a.categoria === catFiltro)
   })
 
-  const canEdit = ['administrador','gerencia','almacenero'].includes(perfil?.rol)
+  const canEdit = Boolean(esSuperAdmin || puede('compras', 'crear') || puede('compras', 'editar') || ['administrador','gerencia','almacenero'].includes(perfil?.rol))
+  const canDelete = Boolean(esSuperAdmin || puede('compras', 'eliminar') || perfil?.rol === 'administrador')
 
   const reimprimir = (registro, incluyeModelo, incluyeEntregadoPor, tituloEs, tituloZh, firmaIzqEs, firmaIzqZh, firmaDerEs, firmaDerZh) => {
     imprimirFormularioGenerico({
@@ -773,10 +791,12 @@ export default function Compras() {
                                 className="p-1.5 rounded-lg hover:bg-primary-pale text-primary transition-colors" title={isZh ? '编辑' : 'Editar'}>
                                 <Edit2 size={14}/>
                               </button>
-                              <button onClick={() => setDelArt(a)}
-                                className="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition-colors" title={isZh ? '删除' : 'Eliminar'}>
-                                <Trash2 size={14}/>
-                              </button>
+                              {canDelete && (
+                                <button onClick={() => setDelArt(a)}
+                                  className="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition-colors" title={isZh ? '删除' : 'Eliminar'}>
+                                  <Trash2 size={14}/>
+                                </button>
+                              )}
                             </div>
                           )}
                         </td>

@@ -36,7 +36,11 @@ export const registrarAccion = async ({
 
 export const suscribirAuditoria = (callback, limitN = 300) => {
   const q = query(collection(db, COL), orderBy('fecha', 'desc'), limit(limitN))
-  return onSnapshot(q, snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+  return onSnapshot(
+    q,
+    snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => { console.warn('Error suscribiendo auditoria:', err.message); callback([]) }
+  )
 }
 
 export const getAuditoriaPorUsuario = async (nombreUsuario) => {

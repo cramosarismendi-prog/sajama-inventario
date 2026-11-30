@@ -25,11 +25,12 @@ import { PageLoader } from '../components/ui/Spinner'
 import { format, parseISO } from 'date-fns'
 import toast from 'react-hot-toast'
 import XLSX from 'xlsx-js-style'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 
 export default function KardexContable() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil, tienePermiso } = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
   const [tab, setTab] = useState('catalogo') // 'catalogo' | 'kardex' | 'cierres' | 'auditoria'
   const [loading, setLoading] = useState(true)
 
@@ -51,8 +52,8 @@ export default function KardexContable() {
   const [cierreSeleccionado, setCierreSeleccionado] = useState(null)
   const [conciliacionSeleccionada, setConciliacionSeleccionada] = useState(null)
 
-  const canEdit = tienePermiso('kardex', 'crear') || ['administrador', 'contabilidad'].includes(perfil?.rol)
-  const isAdmin = perfil?.rol === 'administrador'
+  const canEdit = Boolean(esSuperAdmin || puede('kardex', 'crear') || puede('kardex', 'editar') || ['administrador', 'contabilidad'].includes(perfil?.rol))
+  const isAdmin = Boolean(esSuperAdmin || perfil?.rol === 'administrador')
 
   // Carga general de datos
   const cargarDatos = async () => {
@@ -1217,7 +1218,6 @@ function ModalDetalleCierre({ cierre, onCerrar }) {
   const isZh = i18n.language === 'zh'
 
   const imprimirActa = () => {
-    const w = window.open('', '_blank', 'width=1100,height=750')
     const html = `
       <html>
         <head>
@@ -1258,8 +1258,7 @@ function ModalDetalleCierre({ cierre, onCerrar }) {
         </body>
       </html>
     `
-    w.document.write(html)
-    w.document.close()
+    abrirVentanaImpresion(html, 'width=1100,height=750')
   }
 
   return (
@@ -1332,7 +1331,6 @@ function ModalDetalleConciliacion({ conciliacion, onCerrar }) {
   const isZh = i18n.language === 'zh'
 
   const imprimirActa = () => {
-    const w = window.open('', '_blank', 'width=1100,height=750')
     const html = `
       <html>
         <head>
@@ -1397,8 +1395,7 @@ function ModalDetalleConciliacion({ conciliacion, onCerrar }) {
         </body>
       </html>
     `
-    w.document.write(html)
-    w.document.close()
+    abrirVentanaImpresion(html, 'width=1100,height=750')
   }
 
   return (

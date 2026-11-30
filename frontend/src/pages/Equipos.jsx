@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   collection, query, orderBy, onSnapshot, doc,
-  setDoc, updateDoc, deleteDoc, serverTimestamp, limit, where
+  setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, limit, where
 } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { db, storage } from '../services/firebase'
@@ -23,6 +23,7 @@ import { format } from 'date-fns'
 import toast from 'react-hot-toast'
 import { obtenerCotizacionUSD, suscribirCotizacionUSD, convertirBOBaUSD, convertirUSDaBOB } from '../services/cotizacion'
 import { exportarEquiposExcel, filtrarPorRangoFechas } from '../utils/exportar'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 
 const EMPRESAS = [
   'SAJAMA S.R.L.',
@@ -716,9 +717,7 @@ window.onload = () => {
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Impresión del formulario de transporte bilingüe de Equipos con fotos (A4 Horizontal) ──
@@ -931,9 +930,7 @@ window.onload = () => {
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Impresión de Planilla General de Equipos (A4 Horizontal por defecto) ──
@@ -1021,16 +1018,18 @@ window.onload = () => { setTimeout(() => window.print(), 300); };
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Modal Registro de Control de Ventas y Formularios de Transporte de Equipos ──
 function ModalRegistroEquipos({ open, onClose, equipos }) {
-  const { perfil, tienePermiso } = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
+  const canEdit = Boolean(esSuperAdmin || puede('equipos', 'editar'))
+  const canDelete = Boolean(esSuperAdmin || puede('equipos', 'eliminar'))
+  const puedeLeerAuditoria = Boolean(esSuperAdmin || ['administrador', 'gerencia', 'contabilidad'].includes(perfil?.rol))
 
-  const [auditorias, setAuditorias] = useState([])
+  const [formularios, setFormularios] = useState([])
+  const [auditoriasLegacy, setAuditoriasLegacy] = useState([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
 
@@ -1054,20 +1053,69 @@ function ModalRegistroEquipos({ open, onClose, equipos }) {
   useEffect(() => {
     if (!open) return
     setLoading(true)
-    const q = query(collection(db, 'auditoria'), where('modulo', '==', 'Equipos'))
-    const unsub = onSnapshot(q, snap => {
-      const docs = snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => {
-          const tA = a.fecha?.seconds ? a.fecha.seconds * 1000 : (a.fecha?.toMillis ? a.fecha.toMillis() : (a.fecha ? new Date(a.fecha).getTime() : 0))
-          const tB = b.fecha?.seconds ? b.fecha.seconds * 1000 : (b.fecha?.toMillis ? b.fecha.toMillis() : (b.fecha ? new Date(b.fecha).getTime() : 0))
-          return tB - tA
-        })
-      setAuditorias(docs)
-      setLoading(false)
-    })
-    return () => unsub()
-  }, [open])
+    let listoForms = false
+    let listoLegacy = !puedeLeerAuditoria
+
+    const checkListo = () => {
+      if (listoForms && listoLegacy) setLoading(false)
+    }
+
+    const qForms = query(collection(db, 'formularios_activos'), where('modulo', '==', 'Equipos'))
+    const unsubForms = onSnapshot(
+      qForms,
+      snap => {
+        setFormularios(snap.docs.map(d => ({ id: d.id, ...d.data(), _fuente: 'formularios_activos' })))
+        listoForms = true
+        checkListo()
+      },
+      err => {
+        console.warn('Error cargando formularios_activos (Equipos):', err.message)
+        listoForms = true
+        checkListo()
+      }
+    )
+
+    let unsubLegacy = () => {}
+    if (puedeLeerAuditoria) {
+      const qAud = query(collection(db, 'auditoria'), where('modulo', '==', 'Equipos'))
+      unsubLegacy = onSnapshot(
+        qAud,
+        snap => {
+          setAuditoriasLegacy(snap.docs.map(d => ({ id: d.id, ...d.data(), _fuente: 'auditoria' })))
+          listoLegacy = true
+          checkListo()
+        },
+        err => {
+          console.warn('Error cargando historial legacy (Equipos):', err.message)
+          listoLegacy = true
+          checkListo()
+        }
+      )
+    } else {
+      setAuditoriasLegacy([])
+    }
+
+    return () => {
+      unsubForms()
+      unsubLegacy()
+    }
+  }, [open, puedeLeerAuditoria])
+
+  const auditorias = useMemo(() => {
+    const idsForms = new Set(formularios.map(f => f.id))
+    const origenesCubiertos = new Set(formularios.map(f => f.origenAuditoriaId).filter(Boolean))
+    const activos = formularios.filter(f => f.anulado !== true)
+    const legacyVisibles = auditoriasLegacy.filter(a =>
+      !origenesCubiertos.has(a.id) && !(a.formularioId && idsForms.has(a.formularioId))
+    )
+    const getTime = (x) => {
+      const f = x.fecha || x.creadoEn
+      if (f?.seconds) return f.seconds * 1000
+      if (f?.toMillis) return f.toMillis()
+      return f ? new Date(f).getTime() : 0
+    }
+    return [...activos, ...legacyVisibles].sort((a, b) => getTime(b) - getTime(a))
+  }, [formularios, auditoriasLegacy])
 
   const registrosVentasDespachos = auditorias.filter(a => {
     const accionUpper = (a.accion || '').toUpperCase()
@@ -1178,27 +1226,63 @@ function ModalRegistroEquipos({ open, onClose, equipos }) {
 
       const estadoNuevo = formEditTransporte.estadoOperacion || 'Despachado'
       const nombresEq = listEquipos.map(eq => eq.nombreEs).join(', ')
-
-      const docRef = doc(db, 'auditoria', editandoFormulario.id)
-      await updateDoc(docRef, {
-        datosTransporte: datosTransporteActualizados,
-        estadoNuevo: estadoNuevo,
-        accion: estadoNuevo.toUpperCase(),
-        detalle: `Formulario de Venta/Transporte (${estadoNuevo}): ${nombresEq} [Total: $${montoTotalUsd.toFixed(2)} USD / ${montoTotalBs.toFixed(2)} Bs @ TC BCB: ${tcDolar}]`,
-        actualizadoPor: perfil?.nombre || 'Sistema',
-        actualizadoEn: serverTimestamp()
-      })
-
+      const detalleActualizado = `Formulario de Venta/Transporte (${estadoNuevo}): ${nombresEq} [Total: $${montoTotalUsd.toFixed(2)} USD / ${montoTotalBs.toFixed(2)} Bs @ TC BCB: ${tcDolar}]`
       const eqIds = editandoFormulario.equiposIds || (editandoFormulario.equipoId ? [editandoFormulario.equipoId] : listEquipos.map(e => e.id).filter(Boolean))
+
+      const batch = writeBatch(db)
+      if (editandoFormulario._fuente === 'formularios_activos') {
+        const docRef = doc(db, 'formularios_activos', editandoFormulario.id)
+        batch.update(docRef, {
+          datosTransporte: datosTransporteActualizados,
+          estadoNuevo,
+          accion: estadoNuevo.toUpperCase(),
+          detalle: detalleActualizado,
+          actualizadoPor: perfil?.nombre || 'Sistema',
+          actualizadoEn: serverTimestamp()
+        })
+      } else {
+        // Registro histórico originado en auditoria (inmutable): promover versión editable en formularios_activos
+        const nuevoFormRef = doc(collection(db, 'formularios_activos'))
+        batch.set(nuevoFormRef, {
+          modulo: 'Equipos',
+          origenAuditoriaId: editandoFormulario.id,
+          anulado: false,
+          usuario: editandoFormulario.usuario || perfil?.nombre || 'Sistema',
+          rol: editandoFormulario.rol || perfil?.rol || 'Usuario',
+          accion: estadoNuevo.toUpperCase(),
+          detalle: detalleActualizado,
+          equipoId: editandoFormulario.equipoId || eqIds[0] || null,
+          equiposIds: eqIds,
+          equiposInfo: listEquipos,
+          datosTransporte: datosTransporteActualizados,
+          estadoAnterior: editandoFormulario.estadoAnterior || 'A la venta',
+          estadoNuevo,
+          fecha: editandoFormulario.fecha || serverTimestamp(),
+          creadoPor: editandoFormulario.usuario || perfil?.nombre || 'Sistema',
+          creadoEn: serverTimestamp(),
+          actualizadoPor: perfil?.nombre || 'Sistema',
+          actualizadoEn: serverTimestamp()
+        })
+      }
+
       for (const eqId of eqIds) {
         if (eqId) {
-          await updateDoc(doc(db, 'equipos', eqId), {
+          batch.update(doc(db, 'equipos', eqId), {
             estado: estadoNuevo,
             actualizadoPor: perfil?.nombre || 'Sistema',
             actualizadoEn: serverTimestamp()
           })
         }
       }
+
+      await batch.commit()
+      await registrarAccion({
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        modulo: 'Equipos',
+        accion: 'EDITAR',
+        detalle: `Actualizó formulario de Equipos (${estadoNuevo}): ${nombresEq}`
+      })
 
       toast.success(`Formulario de Equipos actualizado y estado sincronizado a "${estadoNuevo}".`)
       setEditandoFormulario(null)
@@ -1215,9 +1299,11 @@ function ModalRegistroEquipos({ open, onClose, equipos }) {
       const eqIds = item.equiposIds || (item.equipoId ? [item.equipoId] : listEquipos.map(e => e.id).filter(Boolean))
       const estadoARestaurar = item.estadoAnterior || 'A la venta'
 
+      // Restauración atómica: estado de equipos + eliminación/anulación del formulario en el mismo batch
+      const batch = writeBatch(db)
       for (const eqId of eqIds) {
         if (eqId) {
-          await updateDoc(doc(db, 'equipos', eqId), {
+          batch.update(doc(db, 'equipos', eqId), {
             estado: estadoARestaurar,
             actualizadoPor: perfil?.nombre || 'Sistema',
             actualizadoEn: serverTimestamp()
@@ -1225,7 +1311,46 @@ function ModalRegistroEquipos({ open, onClose, equipos }) {
         }
       }
 
-      await deleteDoc(doc(db, 'auditoria', item.id))
+      if (item._fuente === 'formularios_activos') {
+        if (item.origenAuditoriaId) {
+          batch.update(doc(db, 'formularios_activos', item.id), {
+            anulado: true,
+            estadoNuevo: estadoARestaurar,
+            actualizadoPor: perfil?.nombre || 'Sistema',
+            actualizadoEn: serverTimestamp()
+          })
+        } else {
+          batch.delete(doc(db, 'formularios_activos', item.id))
+        }
+      } else {
+        // Registro legacy en auditoria (inmutable): registrar anulación en formularios_activos
+        const tombstoneRef = doc(collection(db, 'formularios_activos'))
+        batch.set(tombstoneRef, {
+          modulo: 'Equipos',
+          origenAuditoriaId: item.id,
+          anulado: true,
+          accion: 'ANULADO',
+          detalle: `Anulación de formulario: ${item.detalle || ''}`,
+          estadoAnterior: item.estadoAnterior || 'A la venta',
+          estadoNuevo: estadoARestaurar,
+          usuario: perfil?.nombre || 'Sistema',
+          rol: perfil?.rol || 'Usuario',
+          fecha: serverTimestamp(),
+          creadoEn: serverTimestamp(),
+          actualizadoPor: perfil?.nombre || 'Sistema',
+          actualizadoEn: serverTimestamp()
+        })
+      }
+
+      await batch.commit()
+      await registrarAccion({
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        modulo: 'Equipos',
+        accion: 'ELIMINAR',
+        detalle: `Anuló/eliminó formulario de Equipos y restauró estado a "${estadoARestaurar}": ${item.detalle || ''}`
+      })
+
       toast.success(`Registro eliminado. Estado de equipo(s) restaurado a "${estadoARestaurar}".`)
       setDelRegistro(null)
     } catch (e) {
@@ -1305,20 +1430,24 @@ function ModalRegistroEquipos({ open, onClose, equipos }) {
                     >
                       <Printer size={13}/> Formulario
                     </button>
-                    <button
-                      onClick={() => handleAbrirEditar(item)}
-                      className="p-1.5 text-gray-600 hover:text-primary hover:bg-gray-100 rounded-lg transition-colors"
-                      title="Editar datos del formulario"
-                    >
-                      <Edit3 size={15}/>
-                    </button>
-                    <button
-                      onClick={() => setDelRegistro(item)}
-                      className="p-1.5 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                      title="Eliminar registro y restaurar estado en inventario"
-                    >
-                      <Trash2 size={15}/>
-                    </button>
+                    {canEdit && (
+                      <button
+                        onClick={() => handleAbrirEditar(item)}
+                        className="p-1.5 text-gray-600 hover:text-primary hover:bg-gray-100 rounded-lg transition-colors"
+                        title="Editar datos del formulario"
+                      >
+                        <Edit3 size={15}/>
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        onClick={() => setDelRegistro(item)}
+                        className="p-1.5 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Eliminar registro y restaurar estado en inventario"
+                      >
+                        <Trash2 size={15}/>
+                      </button>
+                    )}
                   </div>
                 </div>
               )
@@ -1419,7 +1548,7 @@ function ModalRegistroEquipos({ open, onClose, equipos }) {
 export default function Equipos() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil } = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
   const [equipos, setEquipos] = useState([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
@@ -1477,8 +1606,8 @@ export default function Equipos() {
     }
   }, [])
 
-  const canEdit = ['administrador', 'gerencia', 'almacenero'].includes(perfil?.rol)
-  const canDelete = perfil?.rol === 'administrador'
+  const canEdit = Boolean(esSuperAdmin || puede('equipos', 'crear') || puede('equipos', 'editar'))
+  const canDelete = Boolean(esSuperAdmin || puede('equipos', 'eliminar'))
 
   const handleNombreEsChange = (e) => {
     const val = e.target.value
@@ -1680,22 +1809,45 @@ export default function Equipos() {
         fotoPlacaUrl: eq.fotoPlacaUrl || ''
       }))
 
+      const nombresEq = equiposSeleccionados.map(e => e.nombreEs).join(', ')
+      const detalleForm = `Formulario de Transporte (${estadoNuevo}): ${nombresEq} [Total: $${(datosTransporte.montoTotalUsd || 0).toFixed(2)} USD / ${(datosTransporte.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosTransporte.tipoCambioDolar || cotizacionBcb}]`
+
+      const batch = writeBatch(db)
       for (const eq of equiposSeleccionados) {
-        await updateDoc(doc(db, 'equipos', eq.id), {
+        batch.update(doc(db, 'equipos', eq.id), {
           estado: estadoNuevo,
           actualizadoPor: perfil?.nombre || 'Sistema',
           actualizadoEn: serverTimestamp()
         })
       }
-
-      const nombresEq = equiposSeleccionados.map(e => e.nombreEs).join(', ')
+      const formRef = doc(collection(db, 'formularios_activos'))
+      batch.set(formRef, {
+        modulo: 'Equipos',
+        anulado: false,
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        accion: estadoNuevo.toUpperCase(),
+        detalle: detalleForm,
+        equipoId: equiposSeleccionados[0]?.id || null,
+        equiposIds: equiposSeleccionados.map(e => e.id),
+        equiposInfo: equiposInfo,
+        datosTransporte: datosTransporte,
+        estadoAnterior: equiposSeleccionados[0]?.estado || 'A la venta',
+        estadoNuevo: estadoNuevo,
+        fecha: serverTimestamp(),
+        creadoPor: perfil?.nombre || 'Sistema',
+        creadoEn: serverTimestamp(),
+        actualizadoEn: serverTimestamp()
+      })
+      await batch.commit()
 
       await registrarAccion({
         usuario: perfil?.nombre || 'Sistema',
-        rol: perfil?.rol || 'Administrador',
+        rol: perfil?.rol || 'Usuario',
         modulo: 'Equipos',
         accion: estadoNuevo.toUpperCase(),
-        detalle: `Formulario de Transporte (${estadoNuevo}): ${nombresEq} [Total: $${(datosTransporte.montoTotalUsd || 0).toFixed(2)} USD / ${(datosTransporte.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosTransporte.tipoCambioDolar || cotizacionBcb}]`,
+        detalle: detalleForm,
+        formularioId: formRef.id,
         equipoId: equiposSeleccionados[0]?.id || null,
         equiposIds: equiposSeleccionados.map(e => e.id),
         equiposInfo: equiposInfo,
@@ -1731,22 +1883,45 @@ export default function Equipos() {
         fotoPlacaUrl: eq.fotoPlacaUrl || ''
       }))
 
+      const nombresEq = equiposSeleccionados.map(e => e.nombreEs).join(', ')
+      const detalleVenta = `Formulario de Venta (${estadoNuevo}): ${nombresEq} [Comprador: ${datosVenta.compradorNombre || 's/n'}] Total: $${(datosVenta.montoTotalUsd || 0).toFixed(2)} USD / ${(datosVenta.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosVenta.tipoCambioDolar || cotizacionBcb}`
+
+      const batch = writeBatch(db)
       for (const eq of equiposSeleccionados) {
-        await updateDoc(doc(db, 'equipos', eq.id), {
+        batch.update(doc(db, 'equipos', eq.id), {
           estado: estadoNuevo,
           actualizadoPor: perfil?.nombre || 'Sistema',
           actualizadoEn: serverTimestamp()
         })
       }
-
-      const nombresEq = equiposSeleccionados.map(e => e.nombreEs).join(', ')
+      const formRef = doc(collection(db, 'formularios_activos'))
+      batch.set(formRef, {
+        modulo: 'Equipos',
+        anulado: false,
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        accion: 'VENTA',
+        detalle: detalleVenta,
+        equipoId: equiposSeleccionados[0]?.id || null,
+        equiposIds: equiposSeleccionados.map(e => e.id),
+        equiposInfo: equiposInfo,
+        datosTransporte: datosVenta,
+        estadoAnterior: equiposSeleccionados[0]?.estado || 'A la venta',
+        estadoNuevo: estadoNuevo,
+        fecha: serverTimestamp(),
+        creadoPor: perfil?.nombre || 'Sistema',
+        creadoEn: serverTimestamp(),
+        actualizadoEn: serverTimestamp()
+      })
+      await batch.commit()
 
       await registrarAccion({
         usuario: perfil?.nombre || 'Sistema',
-        rol: perfil?.rol || 'Administrador',
+        rol: perfil?.rol || 'Usuario',
         modulo: 'Equipos',
         accion: 'VENTA',
-        detalle: `Formulario de Venta (${estadoNuevo}): ${nombresEq} [Comprador: ${datosVenta.compradorNombre || 's/n'}] Total: $${(datosVenta.montoTotalUsd || 0).toFixed(2)} USD / ${(datosVenta.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosVenta.tipoCambioDolar || cotizacionBcb}`,
+        detalle: detalleVenta,
+        formularioId: formRef.id,
         equipoId: equiposSeleccionados[0]?.id || null,
         equiposIds: equiposSeleccionados.map(e => e.id),
         equiposInfo: equiposInfo,

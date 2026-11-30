@@ -18,6 +18,7 @@ import {
 import { format } from 'date-fns'
 import toast from 'react-hot-toast'
 import { exportarAbastecimientoExcel, filtrarPorRangoFechas } from '../utils/exportar'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 
 const COMBUSTIBLES = ['Gasolina', 'Diésel']
 
@@ -103,9 +104,7 @@ window.onload = () => { setTimeout(() => window.print(), 300); };
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Impresión de Planilla de Despachos / Salidas ──────────────────────
@@ -192,9 +191,7 @@ window.onload = () => { setTimeout(() => window.print(), 300); };
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Impresión de Vale de Despacho Individual (Comprobante A4 Landscape) ──
@@ -292,15 +289,13 @@ window.onload = () => { setTimeout(() => window.print(), 300); };
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=950,height=750')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=950,height=750')
 }
 
 export default function Abastecimiento() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil } = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
   const [saldos, setSaldos] = useState({ gasolina: 0, diesel: 0 })
   const [entradas, setEntradas] = useState([])
   const [salidas, setSalidas] = useState([])
@@ -356,7 +351,7 @@ export default function Abastecimiento() {
     let listoSalidas = false
 
     const verificarListo = () => {
-      if (listoSaldos || listoEntradas || listoSalidas) {
+      if (listoSaldos && listoEntradas && listoSalidas) {
         setLoading(false)
       }
     }
@@ -428,8 +423,9 @@ export default function Abastecimiento() {
     }
   }, [])
 
-  const canEdit = ['administrador', 'gerencia', 'almacenero', 'contabilidad'].includes(perfil?.rol)
-  const canDelete = perfil?.rol === 'administrador'
+  const canCreate = Boolean(esSuperAdmin || puede('abastecimiento', 'crear'))
+  const canEdit   = Boolean(esSuperAdmin || puede('abastecimiento', 'editar'))
+  const canDelete = Boolean(esSuperAdmin || puede('abastecimiento', 'eliminar'))
 
   // Cálculo automático de Precio Total en Form Entradas
   const handleCantidadEntradaChange = (val) => {
@@ -689,6 +685,7 @@ export default function Abastecimiento() {
   }
 
   // Efecto de auditoría y recálculo automático de saldos reales de combustible
+  // Solo sincroniza a Firestore cuando las 3 colecciones ya terminaron de cargar y el usuario puede escribir
   useEffect(() => {
     if (loading) return
     const totGasIn = entradas.filter(e => e.combustible === 'Gasolina').reduce((a, b) => a + (Number(b.cantidad) || 0), 0)
@@ -701,11 +698,13 @@ export default function Abastecimiento() {
 
     if (calcGas !== saldos.gasolina || calcDiesel !== saldos.diesel) {
       setSaldos({ gasolina: calcGas, diesel: calcDiesel })
-      const saldoRef = doc(db, 'abastecimiento_saldos', 'combustibles')
-      setDoc(saldoRef, { gasolina: calcGas, diesel: calcDiesel, ultimaActualizacion: serverTimestamp() }, { merge: true })
-        .catch(err => console.error('Error sincronizando saldos:', err))
+      if (canCreate || canEdit) {
+        const saldoRef = doc(db, 'abastecimiento_saldos', 'combustibles')
+        setDoc(saldoRef, { gasolina: calcGas, diesel: calcDiesel, ultimaActualizacion: serverTimestamp() }, { merge: true })
+          .catch(err => console.error('Error sincronizando saldos:', err))
+      }
     }
-  }, [entradas, salidas, loading])
+  }, [entradas, salidas, loading, canCreate, canEdit])
 
   // Eliminar Entrada con reversión atómica de stock (- Resta)
   const handleEliminarEntrada = async () => {
@@ -814,7 +813,7 @@ export default function Abastecimiento() {
           >
             <FileSpreadsheet size={16} className="text-[#15803D]" /> {isZh ? '导出 Excel 报表' : 'Reporte Excel'}
           </button>
-          {canEdit && (
+          {canCreate && (
             <>
               <button onClick={() => { resetFormEntrada(); setModalEntrada(true) }} className="btn-secondary flex items-center gap-1.5 text-xs sm:text-sm">
                 <Plus size={16} className="text-emerald-600"/> <ArrowDownLeft size={16} className="text-emerald-600"/> {isZh ? '登记采购入库' : 'Registrar Entrada (Compra)'}
@@ -957,7 +956,7 @@ export default function Abastecimiento() {
               </div>
             </div>
 
-            {canEdit && (
+            {canCreate && (
               <div className="mt-5 flex gap-2">
                 <button
                   onClick={() => { resetFormEntrada(); setFormEntrada(prev => ({ ...prev, combustible: 'Gasolina' })); setModalEntrada(true) }}
@@ -1003,7 +1002,7 @@ export default function Abastecimiento() {
               </div>
             </div>
 
-            {canEdit && (
+            {canCreate && (
               <div className="mt-5 flex gap-2">
                 <button
                   onClick={() => { resetFormEntrada(); setFormEntrada(prev => ({ ...prev, combustible: 'Diésel' })); setModalEntrada(true) }}

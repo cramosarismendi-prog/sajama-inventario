@@ -146,18 +146,24 @@ export function AuthProvider({ children }) {
     if (!user) return
 
     const docRef = doc(db, 'configuracion', 'seguridad')
-    const unsub = onSnapshot(docRef, (snap) => {
-      if (snap.exists()) {
-        const data = snap.data()
-        const cierreTs = data.cierreSesionesTimestamp?.toMillis ? data.cierreSesionesTimestamp.toMillis() : 0
-        const userLoginTime = parseInt(sessionStorage.getItem('sajama_login_time_' + user.uid) || '0', 10)
+    const unsub = onSnapshot(
+      docRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data()
+          const cierreTs = data.cierreSesionesTimestamp?.toMillis ? data.cierreSesionesTimestamp.toMillis() : 0
+          const userLoginTime = parseInt(sessionStorage.getItem('sajama_login_time_' + user.uid) || '0', 10)
 
-        if (cierreTs > userLoginTime) {
-          sessionStorage.setItem('sajama_logout_reason', 'cierre_global')
-          logout()
+          if (cierreTs > userLoginTime) {
+            sessionStorage.setItem('sajama_logout_reason', 'cierre_global')
+            logout()
+          }
         }
+      },
+      (err) => {
+        console.warn('Error escuchando configuracion/seguridad:', err.message)
       }
-    })
+    )
 
     return unsub
   }, [user])

@@ -4,7 +4,7 @@ import { db } from '../services/firebase'
 import { traducirAlChino } from '../services/traduccion'
 import { registrarAccion } from '../services/auditoria'
 import {
-  collection, query, where, getDocs, addDoc, updateDoc,
+  collection, query, where, getDocs, addDoc, updateDoc, writeBatch,
   doc, serverTimestamp, increment, orderBy
 } from 'firebase/firestore'
 import { PageLoader } from '../components/ui/Spinner'
@@ -177,28 +177,30 @@ export default function ScannerQR() {
         return
       }
 
-      // Actualizar stock
-      await updateDoc(doc(db, 'inventario', itemLeido.id), {
+      // Actualizar stock y registrar movimiento de forma atómica (sin campos undefined)
+      const batch = writeBatch(db)
+      const invRef = doc(db, 'inventario', itemLeido.id)
+      batch.update(invRef, {
         stock: increment(delta),
         ...(accion === 'salida' ? { totalSalidas: increment(Number(cantidad)) } : {}),
         actualizadoEn: serverTimestamp(),
-        actualizadoPor: perfil?.nombre,
       })
 
-      // Registrar en colección de movimientos
-      await addDoc(collection(db, accion === 'ingreso' ? 'ingresos' : 'salidas'), {
+      const movRef = doc(collection(db, accion === 'ingreso' ? 'ingresos' : 'salidas'))
+      const movPayload = {
         itemId:          itemLeido.id,
-        itemCodigo:      itemLeido.codigo,
-        itemDescripcion: itemLeido.descripcion,
+        itemCodigo:      itemLeido.codigo ?? '',
+        itemDescripcion: itemLeido.descripcion || '',
         cantidad:        Number(cantidad),
         estado:          accion === 'ingreso' ? 'confirmado' : 'aprobado',
-        fuente:          accion === 'ingreso' ? 'scanner_qr' : undefined,
-        destino:         accion === 'salida'  ? 'scanner_qr' : undefined,
-        creadoPor:       perfil?.nombre,
-        solicitante:     perfil?.nombre,
-        autorizadoPor:   perfil?.nombre,
+        ...(accion === 'ingreso' ? { fuente: 'scanner_qr' } : { destino: 'scanner_qr' }),
+        creadoPor:       perfil?.nombre || 'Sistema',
+        solicitante:     perfil?.nombre || 'Sistema',
+        autorizadoPor:   perfil?.nombre || 'Sistema',
         creadoEn:        serverTimestamp(),
-      })
+      }
+      batch.set(movRef, movPayload)
+      await batch.commit()
 
       // Auditoría
       await registrarAccion({

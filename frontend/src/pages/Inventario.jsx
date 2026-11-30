@@ -17,7 +17,7 @@ const CATEGORIAS = ['Maquinarias', 'Equipos', 'Repuestos', 'Materiales', 'Insumo
 const EMPRESAS   = ['SAJAMA S.R.L.', 'RUNXINCORP S.R.L.', 'GOLDEN SHIELD S.R.L.', 'EMPRESA JIM ALEX', 'SUPERCADENA']
 
 // Fila memoizada para prevenir re-renders síncronos de nodos sin cambios y mantener alineación perfecta
-const FilaInventario = memo(({ item, isZh, canEdit, setVerFoto, setEdit, setModal, setDel, t, badgeStock, seriesDuplicadas }) => {
+const FilaInventario = memo(({ item, isZh, canEdit, canDelete, setVerFoto, setEdit, setModal, setDel, t, badgeStock, seriesDuplicadas }) => {
   const serieLower = (item.serie || '').toString().trim().toLowerCase()
   const esDuplicado = serieLower && seriesDuplicadas?.has(serieLower)
 
@@ -98,17 +98,21 @@ const FilaInventario = memo(({ item, isZh, canEdit, setVerFoto, setEdit, setModa
         : <Badge tipo="yellow">{isZh ? '无价格' : 'Sin precio'}</Badge>}
     </td>
     {/* Acciones */}
-    {canEdit && (
+    {(canEdit || canDelete) && (
       <td className="td">
         <div className="flex gap-1.5">
-          <button onClick={() => { setEdit(item); setModal(true) }}
-            className="p-1.5 rounded-lg hover:bg-[#EEF2F0] text-[#1E2E28] transition-colors" title={t('common.editar')}>
-            <Edit2 size={14} />
-          </button>
-          <button onClick={() => setDel(item)}
-            className="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition-colors" title={t('common.eliminar')}>
-            <Trash2 size={14} />
-          </button>
+          {canEdit && (
+            <button onClick={() => { setEdit(item); setModal(true) }}
+              className="p-1.5 rounded-lg hover:bg-[#EEF2F0] text-[#1E2E28] transition-colors" title={t('common.editar')}>
+              <Edit2 size={14} />
+            </button>
+          )}
+          {canDelete && (
+            <button onClick={() => setDel(item)}
+              className="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition-colors" title={t('common.eliminar')}>
+              <Trash2 size={14} />
+            </button>
+          )}
         </div>
       </td>
     )}
@@ -118,7 +122,7 @@ const FilaInventario = memo(({ item, isZh, canEdit, setVerFoto, setEdit, setModa
 
 export default function Inventario() {
   const { t, i18n } = useTranslation()
-  const { perfil }  = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
   const [items,    setItems]    = useState([])
   const [loading,  setLoading]  = useState(true)
   const [busqueda, setBusqueda] = useState('')
@@ -221,8 +225,10 @@ export default function Inventario() {
     } catch (e) { toast.error('Error al eliminar') }
   }
 
-  const canEdit = ['administrador','almacenero'].includes(perfil?.rol)
-  const isZh    = i18n.language === 'zh'
+  const canCreate = Boolean(esSuperAdmin || puede('inventario', 'crear'))
+  const canEdit   = Boolean(esSuperAdmin || puede('inventario', 'editar'))
+  const canDelete = Boolean(esSuperAdmin || puede('inventario', 'eliminar'))
+  const isZh      = i18n.language === 'zh'
 
   if (loading) return <PageLoader />
 
@@ -240,7 +246,7 @@ export default function Inventario() {
           <button onClick={() => exportarInventarioExcel(items)} className="btn-secondary btn-sm">
             <Download size={14} /> {t('common.exportar')}
           </button>
-          {canEdit && (
+          {canCreate && (
             <button onClick={() => { setEdit(null); setModal(true) }} className="btn-primary btn-sm">
               <Plus size={14} className="text-[#E4D825]" /> {t('common.nuevo')}
             </button>
@@ -320,7 +326,7 @@ export default function Inventario() {
                     <th className="th">{isZh ? '库存' : 'Stock'}</th>
                     <th className="th">{isZh ? '出库' : 'Salidas'}</th>
                     <th className="th">{isZh ? '价格' : 'Precio (Bs)'}</th>
-                    {canEdit && <th className="th">{t('common.acciones')}</th>}
+                    {(canEdit || canDelete) && <th className="th">{t('common.acciones')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -330,6 +336,7 @@ export default function Inventario() {
                       item={item}
                       isZh={isZh}
                       canEdit={canEdit}
+                      canDelete={canDelete}
                       setVerFoto={setVerFoto}
                       setEdit={setEdit}
                       setModal={setModal}

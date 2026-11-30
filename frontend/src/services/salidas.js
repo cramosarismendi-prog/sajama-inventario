@@ -93,5 +93,9 @@ export const getSalidas = async () => {
 
 export const suscribirSalidas = (callback) => {
   const q = query(collection(db, COL), orderBy('creadoEn', 'desc'))
-  return onSnapshot(q, snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+  return onSnapshot(
+    q,
+    snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => { console.warn('Error suscribiendo salidas:', err.message); callback([]) }
+  )
 }

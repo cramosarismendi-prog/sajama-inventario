@@ -10,6 +10,7 @@ import { db } from '../services/firebase'
 import { useScannerQR, parsearQR } from '../hooks/useScannerQR'
 import { traducirAlChino } from '../services/traduccion'
 import { registrarAccion } from '../services/auditoria'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 import toast from 'react-hot-toast'
 
 const FILAS_INICIALES = 5
@@ -84,7 +85,10 @@ export default function OrdenEntrada() {
     const parsed = parsearQR(textoQR)
     if (!parsed) { toast.error('QR no reconocido'); return }
 
-    const item = items.find(i => String(i.codigo) === String(parsed.codigo))
+    const item = items.find(i =>
+      (i.serie && String(i.serie).trim().toLowerCase() === String(parsed.serie || '').trim().toLowerCase()) ||
+      String(i.codigo) === String(parsed.serie || '')
+    )
 
     let descZh = item?.descripcionZh || ''
     if (!descZh && parsed.descripcion && parsed.descripcion.length > 2) {
@@ -218,13 +222,20 @@ export default function OrdenEntrada() {
 
       const isDevolucion = fuente === 'devolucion'
 
+      // Agrupar cantidades por itemId para soportar filas repetidas del mismo ítem
+      const mapaActual = {}
+      filasConTotal.forEach(f => {
+        if (f.itemId) {
+          mapaActual[f.itemId] = (mapaActual[f.itemId] || 0) + (Number(f.cantidad) || 0)
+        }
+      })
+
       const itemsTocados = new Set([
-        ...filasConTotal.filter(f => f.itemId).map(f => f.itemId),
+        ...Object.keys(mapaActual),
         ...Object.keys(filasPersistidasRef.current),
       ])
       itemsTocados.forEach(itemId => {
-        const filaActual = filasConTotal.find(f => f.itemId === itemId)
-        const cantNueva = filaActual ? (Number(filaActual.cantidad) || 0) : 0
+        const cantNueva = mapaActual[itemId] || 0
         const cantAnterior = filasPersistidasRef.current[itemId] || 0
         const delta = cantNueva - cantAnterior
         if (delta !== 0) {
@@ -249,9 +260,7 @@ export default function OrdenEntrada() {
       })
 
       docIdRef.current = ordenRef.id
-      const nuevoMapa = {}
-      filasConTotal.forEach(f => { if (f.itemId) nuevoMapa[f.itemId] = Number(f.cantidad) || 0 })
-      filasPersistidasRef.current = nuevoMapa
+      filasPersistidasRef.current = mapaActual
 
       getItems().then(setItems)
       setGuardadoUnaVez(true)
@@ -263,10 +272,11 @@ export default function OrdenEntrada() {
   }
 
   const guardar = async () => {
+    const eraEdicion = Boolean(docIdRef.current)
     setGuardando(true)
     const numero = await asegurarNumero()
     const ok = await guardarOrden(numero)
-    if (ok) toast.success(docIdRef.current ? 'Orden de entrada actualizada correctamente' : 'Orden de entrada guardada correctamente')
+    if (ok) toast.success(eraEdicion ? 'Orden de entrada actualizada correctamente' : 'Orden de entrada guardada correctamente')
     setGuardando(false)
   }
 
@@ -402,9 +412,7 @@ window.onload = () => {
 <\/script>
 </body></html>`
 
-    const w = window.open('','_blank','width=1100,height=750')
-    w.document.write(html)
-    w.document.close()
+    abrirVentanaImpresion(html, 'width=1100,height=750')
   }
 
   const nuevaOrden = () => {

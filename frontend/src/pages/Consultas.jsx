@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext'
 import { registrarAccion } from '../services/auditoria'
 import { traducirAlChino } from '../services/traduccion'
 import { exportarConsultasExcel, filtrarPorRangoFechas } from '../utils/exportar'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 import { format } from 'date-fns'
 import toast from 'react-hot-toast'
 
@@ -146,9 +147,7 @@ window.onload = () => {
 <\/script>
 </body></html>`
 
-  const w = window.open('','_blank','width=1100,height=750')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=750')
 }
 
 // ── Reimpresión de Orden de Entrada (mismo formato que OrdenEntrada.jsx) ──
@@ -279,9 +278,7 @@ window.onload = () => {
 <\/script>
 </body></html>`
 
-  const w = window.open('','_blank','width=1100,height=750')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=750')
 }
 
 // ── Modal de Edición de Órdenes de Salida y Entrada ────────────────────
@@ -690,7 +687,7 @@ function ModalEditarOrden({ orden, tipo, itemsInventario, onCerrar, onGuardadoEx
 export default function Consultas() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil, esSuperAdmin } = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
   const [tab, setTab] = useState('items')
 
   const [items,   setItems]   = useState([])
@@ -719,8 +716,8 @@ export default function Consultas() {
   const [opcionPurgaStock, setOpcionPurgaStock] = useState('no_tocar_stock') // 'no_tocar_stock' (Opción B) o 'revertir_stock' (Opción A)
   const [purgando, setPurgando] = useState(false)
 
-  const canEdit = ['administrador', 'gerencia', 'almacenero'].includes(perfil?.rol)
-  const canDelete = ['administrador', 'gerencia'].includes(perfil?.rol)
+  const canEdit = Boolean(esSuperAdmin || puede('consultas', 'editar') || puede('ordenSalida', 'editar') || ['administrador', 'gerencia', 'almacenero'].includes(perfil?.rol))
+  const canDelete = Boolean(esSuperAdmin || puede('consultas', 'eliminar') || ['administrador', 'gerencia'].includes(perfil?.rol))
 
   // Filtrar órdenes de salida por el rango de fechas dinámico seleccionado
   const ordenesEnRangoPurga = useMemo(() => {
@@ -765,31 +762,39 @@ export default function Consultas() {
 
     setPurgando(true)
     try {
-      const chunkSize = 400
-      for (let i = 0; i < ordenesEnRangoPurga.length; i += chunkSize) {
-        const batch = writeBatch(db)
-        const chunk = ordenesEnRangoPurga.slice(i, i + chunkSize)
+      // Límite seguro de Firestore: 500 escrituras por writeBatch.
+      // Acumulamos dinámicamente las operaciones reales (delete de orden + updates de stock por fila).
+      const MAX_OPS = 450
+      let batch = writeBatch(db)
+      let opsEnBatch = 0
 
-        chunk.forEach(o => {
-          // Si eligió Opción A: Revertir stock de inventario
-          if (opcionPurgaStock === 'revertir_stock') {
-            (o.filas || []).forEach(f => {
-              if (f.itemId && Number(f.cantidad) > 0) {
-                const invRef = doc(db, 'inventario', f.itemId)
-                const cant = Number(f.cantidad)
-                batch.update(invRef, {
-                  stock: increment(cant),
-                  totalSalidas: increment(-cant),
-                  actualizadoEn: serverTimestamp()
-                })
-              }
-            })
-          }
+      for (const o of ordenesEnRangoPurga) {
+        const filasConStock = opcionPurgaStock === 'revertir_stock'
+          ? (o.filas || []).filter(f => f.itemId && Number(f.cantidad) > 0)
+          : []
+        const opsNecesarias = 1 + filasConStock.length
 
-          // Eliminar el documento de la orden de salida
-          batch.delete(doc(db, 'ordenes_salida', o.id))
+        if (opsEnBatch > 0 && opsEnBatch + opsNecesarias > MAX_OPS) {
+          await batch.commit()
+          batch = writeBatch(db)
+          opsEnBatch = 0
+        }
+
+        filasConStock.forEach(f => {
+          const invRef = doc(db, 'inventario', f.itemId)
+          const cant = Number(f.cantidad)
+          batch.update(invRef, {
+            stock: increment(cant),
+            totalSalidas: increment(-cant),
+            actualizadoEn: serverTimestamp()
+          })
         })
 
+        batch.delete(doc(db, 'ordenes_salida', o.id))
+        opsEnBatch += opsNecesarias
+      }
+
+      if (opsEnBatch > 0) {
         await batch.commit()
       }
 

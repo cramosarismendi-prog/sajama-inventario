@@ -1,11 +1,11 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../context/AuthContext'
 import { db, storage } from '../services/firebase'
 import { registrarAccion } from '../services/auditoria'
 import { traducirAlChino } from '../services/traduccion'
 import {
-  collection, doc, setDoc, updateDoc, deleteDoc, addDoc,
+  collection, doc, setDoc, updateDoc, deleteDoc, addDoc, writeBatch,
   query, orderBy, onSnapshot, serverTimestamp, limit, where
 } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
@@ -24,6 +24,7 @@ import { format } from 'date-fns'
 import toast from 'react-hot-toast'
 import { obtenerCotizacionUSD, suscribirCotizacionUSD } from '../services/cotizacion'
 import { exportarMaquinariaExcel, filtrarPorRangoFechas } from '../utils/exportar'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 
 const UNIDADES = ['Volqueta', 'Excavadora', 'Pala', 'Retroexcavadora', 'Uni', 'Juego', 'Litro', 'Caja', 'Par', 'Kg']
 
@@ -922,9 +923,7 @@ window.onload = () => {
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Impresión del formulario de transporte bilingüe con fotos (A4 Horizontal) ──
@@ -1135,9 +1134,7 @@ window.onload = () => {
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Impresión de Planilla General de Maquinaria (A4 Horizontal por defecto) ──
@@ -1225,9 +1222,7 @@ window.onload = function() {
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Impresión de Planilla de Registros y Procesos de Maquinaria (A4 Horizontal) ──
@@ -1301,19 +1296,19 @@ window.onload = function() {
 </script>
 </body></html>`
 
-  const w = window.open('', '_blank', 'width=1100,height=800')
-  w.document.write(html)
-  w.document.close()
+  abrirVentanaImpresion(html, 'width=1100,height=800')
 }
 
 // ── Modal Registro de Procesos y Transacciones de Maquinaria ────────────────
 // ── Modal Registro de Control de Ventas y Formularios de Transporte ────────
 function ModalRegistroMaquinaria({ open, onClose, maquinas }) {
-  const { perfil, tienePermiso } = useAuth()
-  const canEdit = tienePermiso('maquinaria', 'editar')
-  const canDelete = tienePermiso('maquinaria', 'eliminar')
+  const { perfil, puede, esSuperAdmin } = useAuth()
+  const canEdit = Boolean(esSuperAdmin || puede('maquinaria', 'editar'))
+  const canDelete = Boolean(esSuperAdmin || puede('maquinaria', 'eliminar'))
+  const puedeLeerAuditoria = Boolean(esSuperAdmin || ['administrador', 'gerencia', 'contabilidad'].includes(perfil?.rol))
 
-  const [auditorias, setAuditorias] = useState([])
+  const [formularios, setFormularios] = useState([])
+  const [auditoriasLegacy, setAuditoriasLegacy] = useState([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
 
@@ -1339,20 +1334,69 @@ function ModalRegistroMaquinaria({ open, onClose, maquinas }) {
   useEffect(() => {
     if (!open) return
     setLoading(true)
-    const q = query(collection(db, 'auditoria'), where('modulo', '==', 'Maquinaria'))
-    const unsub = onSnapshot(q, snap => {
-      const docs = snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => {
-          const tA = a.fecha?.seconds ? a.fecha.seconds * 1000 : (a.fecha?.toMillis ? a.fecha.toMillis() : (a.fecha ? new Date(a.fecha).getTime() : 0))
-          const tB = b.fecha?.seconds ? b.fecha.seconds * 1000 : (b.fecha?.toMillis ? b.fecha.toMillis() : (b.fecha ? new Date(b.fecha).getTime() : 0))
-          return tB - tA
-        })
-      setAuditorias(docs)
-      setLoading(false)
-    })
-    return () => unsub()
-  }, [open])
+    let listoForms = false
+    let listoLegacy = !puedeLeerAuditoria
+
+    const checkListo = () => {
+      if (listoForms && listoLegacy) setLoading(false)
+    }
+
+    const qForms = query(collection(db, 'formularios_activos'), where('modulo', '==', 'Maquinaria'))
+    const unsubForms = onSnapshot(
+      qForms,
+      snap => {
+        setFormularios(snap.docs.map(d => ({ id: d.id, ...d.data(), _fuente: 'formularios_activos' })))
+        listoForms = true
+        checkListo()
+      },
+      err => {
+        console.warn('Error cargando formularios_activos (Maquinaria):', err.message)
+        listoForms = true
+        checkListo()
+      }
+    )
+
+    let unsubLegacy = () => {}
+    if (puedeLeerAuditoria) {
+      const qAud = query(collection(db, 'auditoria'), where('modulo', '==', 'Maquinaria'))
+      unsubLegacy = onSnapshot(
+        qAud,
+        snap => {
+          setAuditoriasLegacy(snap.docs.map(d => ({ id: d.id, ...d.data(), _fuente: 'auditoria' })))
+          listoLegacy = true
+          checkListo()
+        },
+        err => {
+          console.warn('Error cargando historial legacy (Maquinaria):', err.message)
+          listoLegacy = true
+          checkListo()
+        }
+      )
+    } else {
+      setAuditoriasLegacy([])
+    }
+
+    return () => {
+      unsubForms()
+      unsubLegacy()
+    }
+  }, [open, puedeLeerAuditoria])
+
+  const auditorias = useMemo(() => {
+    const idsForms = new Set(formularios.map(f => f.id))
+    const origenesCubiertos = new Set(formularios.map(f => f.origenAuditoriaId).filter(Boolean))
+    const activos = formularios.filter(f => f.anulado !== true)
+    const legacyVisibles = auditoriasLegacy.filter(a =>
+      !origenesCubiertos.has(a.id) && !(a.formularioId && idsForms.has(a.formularioId))
+    )
+    const getTime = (x) => {
+      const f = x.fecha || x.creadoEn
+      if (f?.seconds) return f.seconds * 1000
+      if (f?.toMillis) return f.toMillis()
+      return f ? new Date(f).getTime() : 0
+    }
+    return [...activos, ...legacyVisibles].sort((a, b) => getTime(b) - getTime(a))
+  }, [formularios, auditoriasLegacy])
 
   // Filtrar ÚNICAMENTE registros de Ventas, Despachos, Entregas y Formularios de Transporte
   const registrosVentasDespachos = auditorias.filter(a => {
@@ -1416,10 +1460,14 @@ function ModalRegistroMaquinaria({ open, onClose, maquinas }) {
     return { dt, listMaquinas }
   }
 
-  // 1. Ver / Imprimir Formulario
+  // 1. Ver / Imprimir Formulario (distingue Venta vs Transporte)
   const handleVerImprimir = (item) => {
     const { dt, listMaquinas } = obtenerDatosFormulario(item)
-    imprimirFormularioTransporte(listMaquinas, dt)
+    if (dt.esFormularioVenta || (item.accion || '').toUpperCase() === 'VENTA') {
+      imprimirFormularioVenta(listMaquinas, dt)
+    } else {
+      imprimirFormularioTransporte(listMaquinas, dt)
+    }
   }
 
   // 2. Abrir Modal de Edición de Formulario
@@ -1464,28 +1512,64 @@ function ModalRegistroMaquinaria({ open, onClose, maquinas }) {
 
       const estadoNuevo = formEditTransporte.estadoOperacion || 'Despachado'
       const nombresMaq = listMaquinas.map(m => m.nombreEs).join(', ')
-
-      const docRef = doc(db, 'auditoria', editandoFormulario.id)
-      await updateDoc(docRef, {
-        datosTransporte: datosTransporteActualizados,
-        estadoNuevo: estadoNuevo,
-        accion: estadoNuevo.toUpperCase(),
-        detalle: `Formulario de Transporte (${estadoNuevo}): ${nombresMaq} [Total: $${montoTotalUsd.toFixed(2)} USD / ${montoTotalBs.toFixed(2)} Bs @ TC BCB: ${tcDolar}]`,
-        actualizadoPor: perfil?.nombre || 'Sistema',
-        actualizadoEn: serverTimestamp()
-      })
-
-      // Actualizar estado de las máquinas en inventario
+      const detalleActualizado = `Formulario de Transporte (${estadoNuevo}): ${nombresMaq} [Total: $${montoTotalUsd.toFixed(2)} USD / ${montoTotalBs.toFixed(2)} Bs @ TC BCB: ${tcDolar}]`
       const mIds = editandoFormulario.maquinasIds || (editandoFormulario.maquinaId ? [editandoFormulario.maquinaId] : listMaquinas.map(m => m.id).filter(Boolean))
+
+      const batch = writeBatch(db)
+      if (editandoFormulario._fuente === 'formularios_activos') {
+        const docRef = doc(db, 'formularios_activos', editandoFormulario.id)
+        batch.update(docRef, {
+          datosTransporte: datosTransporteActualizados,
+          estadoNuevo,
+          accion: estadoNuevo.toUpperCase(),
+          detalle: detalleActualizado,
+          actualizadoPor: perfil?.nombre || 'Sistema',
+          actualizadoEn: serverTimestamp()
+        })
+      } else {
+        // Registro histórico en auditoria (inmutable): promover versión editable en formularios_activos
+        const nuevoFormRef = doc(collection(db, 'formularios_activos'))
+        batch.set(nuevoFormRef, {
+          modulo: 'Maquinaria',
+          origenAuditoriaId: editandoFormulario.id,
+          anulado: false,
+          usuario: editandoFormulario.usuario || perfil?.nombre || 'Sistema',
+          rol: editandoFormulario.rol || perfil?.rol || 'Usuario',
+          accion: estadoNuevo.toUpperCase(),
+          detalle: detalleActualizado,
+          maquinaId: editandoFormulario.maquinaId || mIds[0] || null,
+          maquinasIds: mIds,
+          maquinasInfo: listMaquinas,
+          datosTransporte: datosTransporteActualizados,
+          estadoAnterior: editandoFormulario.estadoAnterior || 'A la venta',
+          estadoNuevo,
+          fecha: editandoFormulario.fecha || serverTimestamp(),
+          creadoPor: editandoFormulario.usuario || perfil?.nombre || 'Sistema',
+          creadoEn: serverTimestamp(),
+          actualizadoPor: perfil?.nombre || 'Sistema',
+          actualizadoEn: serverTimestamp()
+        })
+      }
+
+      // Actualizar estado de las máquinas en inventario atómicamente
       for (const mId of mIds) {
         if (mId) {
-          await updateDoc(doc(db, 'maquinaria', mId), {
+          batch.update(doc(db, 'maquinaria', mId), {
             estado: estadoNuevo,
             actualizadoPor: perfil?.nombre || 'Sistema',
             actualizadoEn: serverTimestamp()
           })
         }
       }
+
+      await batch.commit()
+      await registrarAccion({
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        modulo: 'Maquinaria',
+        accion: 'EDITAR',
+        detalle: `Actualizó formulario de Maquinaria (${estadoNuevo}): ${nombresMaq}`
+      })
 
       toast.success(`Formulario de Transporte actualizado y estado sincronizado a "${estadoNuevo}" en inventario.`)
       setEditandoFormulario(null)
@@ -1494,19 +1578,19 @@ function ModalRegistroMaquinaria({ open, onClose, maquinas }) {
     }
   }
 
-  // 4. Eliminar Registro con Sincronización a Inventario
+  // 4. Eliminar Registro con Sincronización Atómica a Inventario
   const handleEliminarRegistro = async () => {
     if (!delRegistro) return
     try {
       const item = delRegistro
       const { listMaquinas } = obtenerDatosFormulario(item)
       const mIds = item.maquinasIds || (item.maquinaId ? [item.maquinaId] : listMaquinas.map(m => m.id).filter(Boolean))
-
       const estadoARestaurar = item.estadoAnterior || 'A la venta'
 
+      const batch = writeBatch(db)
       for (const mId of mIds) {
         if (mId) {
-          await updateDoc(doc(db, 'maquinaria', mId), {
+          batch.update(doc(db, 'maquinaria', mId), {
             estado: estadoARestaurar,
             actualizadoPor: perfil?.nombre || 'Sistema',
             actualizadoEn: serverTimestamp()
@@ -1514,7 +1598,45 @@ function ModalRegistroMaquinaria({ open, onClose, maquinas }) {
         }
       }
 
-      await deleteDoc(doc(db, 'auditoria', item.id))
+      if (item._fuente === 'formularios_activos') {
+        if (item.origenAuditoriaId) {
+          batch.update(doc(db, 'formularios_activos', item.id), {
+            anulado: true,
+            estadoNuevo: estadoARestaurar,
+            actualizadoPor: perfil?.nombre || 'Sistema',
+            actualizadoEn: serverTimestamp()
+          })
+        } else {
+          batch.delete(doc(db, 'formularios_activos', item.id))
+        }
+      } else {
+        const tombstoneRef = doc(collection(db, 'formularios_activos'))
+        batch.set(tombstoneRef, {
+          modulo: 'Maquinaria',
+          origenAuditoriaId: item.id,
+          anulado: true,
+          accion: 'ANULADO',
+          detalle: `Anulación de formulario: ${item.detalle || ''}`,
+          estadoAnterior: item.estadoAnterior || 'A la venta',
+          estadoNuevo: estadoARestaurar,
+          usuario: perfil?.nombre || 'Sistema',
+          rol: perfil?.rol || 'Usuario',
+          fecha: serverTimestamp(),
+          creadoEn: serverTimestamp(),
+          actualizadoPor: perfil?.nombre || 'Sistema',
+          actualizadoEn: serverTimestamp()
+        })
+      }
+
+      await batch.commit()
+      await registrarAccion({
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        modulo: 'Maquinaria',
+        accion: 'ELIMINAR',
+        detalle: `Anuló/eliminó formulario de Maquinaria y restauró estado a "${estadoARestaurar}": ${item.detalle || ''}`
+      })
+
       toast.success(`Registro eliminado. Estado de máquina(s) restaurado a "${estadoARestaurar}" en el inventario.`)
       setDelRegistro(null)
     } catch (e) {
@@ -1779,9 +1901,9 @@ function ModalRegistroMaquinaria({ open, onClose, maquinas }) {
 export default function Maquinaria() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil, tienePermiso } = useAuth()
-  const canEdit = tienePermiso('maquinaria', 'editar')
-  const canDelete = tienePermiso('maquinaria', 'eliminar')
+  const { perfil, puede, esSuperAdmin } = useAuth()
+  const canEdit = Boolean(esSuperAdmin || puede('maquinaria', 'crear') || puede('maquinaria', 'editar'))
+  const canDelete = Boolean(esSuperAdmin || puede('maquinaria', 'eliminar'))
 
   const [maquinas, setMaquinas] = useState([])
   const [loading, setLoading] = useState(true)
@@ -1820,10 +1942,18 @@ export default function Maquinaria() {
   useEffect(() => {
     const unsubCot = suscribirCotizacionUSD(tc => { if (tc) setCotizacionBcb(tc) })
     const q = query(collection(db, 'maquinaria'), orderBy('creadoEn', 'desc'))
-    const unsubMaq = onSnapshot(q, snap => {
-      setMaquinas(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-      setLoading(false)
-    })
+    const unsubMaq = onSnapshot(
+      q,
+      snap => {
+        setMaquinas(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+        setLoading(false)
+      },
+      err => {
+        console.warn('Error cargando maquinaria:', err.message)
+        toast.error('Error cargando maquinaria: ' + err.message)
+        setLoading(false)
+      }
+    )
     return () => {
       unsubCot()
       unsubMaq()
@@ -1972,23 +2102,46 @@ export default function Maquinaria() {
         fotoPlacaUrl: m.fotoPlacaUrl || ''
       }))
 
-      // Actualizar estado de las máquinas seleccionadas en Firestore
+      const nombresMaquinas = maquinasSeleccionadas.map(m => m.nombreEs).join(', ')
+      const detalleForm = `Formulario de Transporte (${estadoNuevo}): ${nombresMaquinas} [Total: $${(datosTransporte.montoTotalUsd || 0).toFixed(2)} USD / ${(datosTransporte.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosTransporte.tipoCambioDolar || cotizacionBcb}]`
+
+      // Actualizar estado de las máquinas seleccionadas y registrar formulario editable atómicamente
+      const batch = writeBatch(db)
       for (const m of maquinasSeleccionadas) {
-        await updateDoc(doc(db, 'maquinaria', m.id), {
+        batch.update(doc(db, 'maquinaria', m.id), {
           estado: estadoNuevo,
           actualizadoPor: perfil?.nombre || 'Sistema',
           actualizadoEn: serverTimestamp()
         })
       }
-
-      const nombresMaquinas = maquinasSeleccionadas.map(m => m.nombreEs).join(', ')
+      const formRef = doc(collection(db, 'formularios_activos'))
+      batch.set(formRef, {
+        modulo: 'Maquinaria',
+        anulado: false,
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        accion: estadoNuevo.toUpperCase(),
+        detalle: detalleForm,
+        maquinaId: maquinasSeleccionadas[0]?.id || null,
+        maquinasIds: maquinasSeleccionadas.map(m => m.id),
+        maquinasInfo: maquinasInfo,
+        datosTransporte: datosTransporte,
+        estadoAnterior: maquinasSeleccionadas[0]?.estado || 'A la venta',
+        estadoNuevo: estadoNuevo,
+        fecha: serverTimestamp(),
+        creadoPor: perfil?.nombre || 'Sistema',
+        creadoEn: serverTimestamp(),
+        actualizadoEn: serverTimestamp()
+      })
+      await batch.commit()
 
       await registrarAccion({
         usuario: perfil?.nombre || 'Sistema',
-        rol: perfil?.rol || 'Administrador',
+        rol: perfil?.rol || 'Usuario',
         modulo: 'Maquinaria',
         accion: estadoNuevo.toUpperCase(),
-        detalle: `Formulario de Transporte (${estadoNuevo}): ${nombresMaquinas} [Total: $${(datosTransporte.montoTotalUsd || 0).toFixed(2)} USD / ${(datosTransporte.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosTransporte.tipoCambioDolar || cotizacionBcb}]`,
+        detalle: detalleForm,
+        formularioId: formRef.id,
         maquinaId: maquinasSeleccionadas[0]?.id || null,
         maquinasIds: maquinasSeleccionadas.map(m => m.id),
         maquinasInfo: maquinasInfo,
@@ -2024,23 +2177,46 @@ export default function Maquinaria() {
         fotoPlacaUrl: m.fotoPlacaUrl || ''
       }))
 
-      // Actualizar estado de las máquinas seleccionadas en Firestore a Vendido
+      const nombresMaquinas = maquinasSeleccionadas.map(m => m.nombreEs).join(', ')
+      const detalleVenta = `Formulario de Venta (${estadoNuevo}): ${nombresMaquinas} [Comprador: ${datosVenta.compradorNombre || 's/n'}] Total: $${(datosVenta.montoTotalUsd || 0).toFixed(2)} USD / ${(datosVenta.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosVenta.tipoCambioDolar || cotizacionBcb}`
+
+      // Actualizar estado de las máquinas seleccionadas y registrar formulario editable atómicamente
+      const batch = writeBatch(db)
       for (const m of maquinasSeleccionadas) {
-        await updateDoc(doc(db, 'maquinaria', m.id), {
+        batch.update(doc(db, 'maquinaria', m.id), {
           estado: estadoNuevo,
           actualizadoPor: perfil?.nombre || 'Sistema',
           actualizadoEn: serverTimestamp()
         })
       }
-
-      const nombresMaquinas = maquinasSeleccionadas.map(m => m.nombreEs).join(', ')
+      const formRef = doc(collection(db, 'formularios_activos'))
+      batch.set(formRef, {
+        modulo: 'Maquinaria',
+        anulado: false,
+        usuario: perfil?.nombre || 'Sistema',
+        rol: perfil?.rol || 'Usuario',
+        accion: 'VENTA',
+        detalle: detalleVenta,
+        maquinaId: maquinasSeleccionadas[0]?.id || null,
+        maquinasIds: maquinasSeleccionadas.map(m => m.id),
+        maquinasInfo: maquinasInfo,
+        datosTransporte: datosVenta,
+        estadoAnterior: maquinasSeleccionadas[0]?.estado || 'A la venta',
+        estadoNuevo: estadoNuevo,
+        fecha: serverTimestamp(),
+        creadoPor: perfil?.nombre || 'Sistema',
+        creadoEn: serverTimestamp(),
+        actualizadoEn: serverTimestamp()
+      })
+      await batch.commit()
 
       await registrarAccion({
         usuario: perfil?.nombre || 'Sistema',
-        rol: perfil?.rol || 'Administrador',
+        rol: perfil?.rol || 'Usuario',
         modulo: 'Maquinaria',
         accion: 'VENTA',
-        detalle: `Formulario de Venta (${estadoNuevo}): ${nombresMaquinas} [Comprador: ${datosVenta.compradorNombre || 's/n'}] Total: $${(datosVenta.montoTotalUsd || 0).toFixed(2)} USD / ${(datosVenta.montoTotalBs || 0).toFixed(2)} Bs @ TC BCB: ${datosVenta.tipoCambioDolar || cotizacionBcb}`,
+        detalle: detalleVenta,
+        formularioId: formRef.id,
         maquinaId: maquinasSeleccionadas[0]?.id || null,
         maquinasIds: maquinasSeleccionadas.map(m => m.id),
         maquinasInfo: maquinasInfo,

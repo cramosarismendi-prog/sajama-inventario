@@ -2,10 +2,15 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DollarSign, TrendingUp, TrendingDown, Minus, RefreshCw, Edit3, X, Check, Zap, Building2 } from 'lucide-react'
 import { useTipoCambio } from '../../hooks/useTipoCambio'
+import { useAuth } from '../../context/AuthContext'
 
 export function BannerTipoCambio({ showEditButton = true }) {
   const { i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
+  const { perfil, esSuperAdmin } = useAuth()
+  const puedeEditarTC = Boolean(
+    esSuperAdmin || ['administrador', 'gerencia', 'contabilidad'].includes(perfil?.rol)
+  )
   const {
     precioDolar,
     variacionAbsoluta,
@@ -17,7 +22,7 @@ export function BannerTipoCambio({ showEditButton = true }) {
     loading,
     actualizarTipoCambioManual,
     forzarSincronizacionEnVivo,
-  } = useTipoCambio()
+  } = useTipoCambio({ canWrite: puedeEditarTC })
 
   const [modalAbierto, setModalAbierto] = useState(false)
   const [nuevoValor, setNuevoValor] = useState('')
@@ -132,7 +137,7 @@ export function BannerTipoCambio({ showEditButton = true }) {
           </span>
         )}
 
-        {showEditButton && (
+        {showEditButton && puedeEditarTC && (
           <button
             onClick={handleAbrirModal}
             className="ml-1 p-1 hover:bg-emerald-200/60 rounded-lg text-emerald-700 transition-colors focus:outline-hidden"

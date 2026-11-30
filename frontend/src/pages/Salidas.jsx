@@ -103,7 +103,11 @@ export default function Salidas() {
   const handleSolicitar = async (data) => {
     try {
       const item = items.find(i => i.id === data.itemId)
-      await solicitarSalida({ ...data, itemDescripcion: item?.descripcion, itemCodigo: item?.codigo }, perfil.nombre)
+      await solicitarSalida(
+        { ...data, itemDescripcion: item?.descripcion || '', itemCodigo: item?.codigo ?? '' },
+        perfil?.nombre || 'Sistema',
+        perfil?.rol || 'Usuario'
+      )
       toast.success(isZh ? '出库申请已提交 — 等待审批' : 'Solicitud enviada — pendiente de aprobación')
       setModal(false)
     } catch (e) { toast.error((isZh ? '错误: ' : 'Error: ') + e.message) }
@@ -111,14 +115,20 @@ export default function Salidas() {
 
   const handleAprobar = async (s) => {
     try {
-      await aprobarSalida(s.id, s.itemId, s.cantidad, s.itemDescripcion, perfil.nombre, perfil.rol)
+      await aprobarSalida(s.id, s.itemId, s.cantidad, s.itemDescripcion, perfil?.nombre || 'Sistema', perfil?.rol || 'Usuario')
       toast.success(isZh ? '出库审核通过，库存已扣减' : 'Salida aprobada y stock descontado')
     } catch (e) { toast.error((isZh ? '审批出错: ' : 'Error al aprobar: ') + e.message) }
   }
 
   const handleRechazar = async () => {
     try {
-      await rechazarSalida(rechazar.id, motivo, perfil.nombre)
+      await rechazarSalida(
+        rechazar.id,
+        motivo,
+        rechazar.itemDescripcion || '',
+        perfil?.nombre || 'Sistema',
+        perfil?.rol || 'Usuario'
+      )
       toast.success(isZh ? '申请已被拒绝' : 'Solicitud rechazada')
       setRechazar(null); setMotivo('')
     } catch (e) { toast.error(isZh ? '拒绝操作出错' : 'Error al rechazar') }

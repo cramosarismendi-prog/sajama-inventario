@@ -76,8 +76,12 @@ export const eliminarItem = async (id, item, usuario, rol) => {
 
 export const suscribirInventario = (callback) => {
   const q = query(collection(db, COL))
-  return onSnapshot(q, snap => {
-    const list = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-    callback(sortInventarioByCodigo(list))
-  })
+  return onSnapshot(
+    q,
+    snap => {
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      callback(sortInventarioByCodigo(list))
+    },
+    err => { console.warn('Error suscribiendo inventario:', err.message); callback([]) }
+  )
 }

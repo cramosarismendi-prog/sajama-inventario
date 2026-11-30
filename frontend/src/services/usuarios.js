@@ -72,5 +72,9 @@ export const eliminarUsuario = async (uid) => {
 
 export const suscribirUsuarios = (callback) => {
   const q = query(collection(db, 'usuarios'), orderBy('nombre'))
-  return onSnapshot(q, snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+  return onSnapshot(
+    q,
+    snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => { console.warn('Error suscribiendo usuarios:', err.message); callback([]) }
+  )
 }

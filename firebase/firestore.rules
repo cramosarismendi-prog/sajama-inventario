@@ -41,14 +41,21 @@ service cloud.firestore {
     //   - 'seguridad': Admin-only create/update; other docs ('tipoCambio', etc.): Admin/Gerencia/Contabilidad
     //
     // Collection: kardex_cierres_mensuales/{periodoId}
-    //   - Read: active users; Create: Admin/Contabilidad; Update: open periods by Admin/Contabilidad,
+    //   - Read: active users; Create: Admin/Contabilidad or permisosPersonalizados.kardex.crear;
+    //     Update: open periods by Admin/Contabilidad or permisosPersonalizados.kardex.crear,
     //     closed periods ('Cerrado' or cerrado==true) reopenable by Admin only; Delete: false
     //
-    // Operational Collections (20):
-    //   - inventario (create/delete: administrador, gerencia, almacenero; update: writers,
-    //     permisosPersonalizados.inventario.editar, or active-user stock-only updates for OrdenSalida/OrdenEntrada)
-    //   - maquinaria (write: administrador, gerencia, almacenero)
-    //   - aduana (read/write: administrador, gerencia, almacenero, aduanas; stores PDF base64)
+    // Operational Collections (21):
+    //   - formularios_activos (editable/cancellable Venta & Transporte forms for Maquinaria & Equipos,
+    //     keeping auditoria/{id} strictly immutable; modulo is immutable on update; Maquinaria forms
+    //     require Maquinaria roles or permisosPersonalizados.maquinaria.{crear|editar|eliminar};
+    //     Equipos forms match equipos/{id} active-user access)
+    //   - inventario (create/delete: administrador, gerencia, almacenero or permisosPersonalizados.inventario.{crear|eliminar};
+    //     update: writers, permisosPersonalizados.inventario.editar, active-user stock-only updates for OrdenSalida/OrdenEntrada,
+    //     or Kardex Contable [contabilidad / permisosPersonalizados.kardex.{crear|editar}] scoped to
+    //     ['stock', 'costoPromedio', 'totalSalidas', 'actualizadoEn', 'actualizadoPor'])
+    //   - maquinaria (read: active; create/update/delete: administrador, gerencia, almacenero or permisosPersonalizados.maquinaria.{crear|editar|eliminar})
+    //   - aduana (read/create/update/delete: administrador, gerencia, almacenero, aduanas or permisosPersonalizados.aduana.{ver|crear|editar|eliminar}; stores PDF base64)
     //   - equipos, ingresos, salidas (no delete), ordenes_salida, ordenes_entrada,
     //     compras_articulos, compras_movimientos, compras_solicitudes, compras_salidas_insumos,
     //     compras_ingresos_material, contadores (atomic +1 for non-admins), abastecimiento_saldos,
@@ -127,19 +134,6 @@ service cloud.firestore {
 
     function hasRole(roles) {
       return userDocExists() && hasRoleProfile(userData(), roles);
-    }
-
-    // Preserved operational module role guards
-    function puedeEscribirInventario() {
-      return hasRole(['administrador', 'gerencia', 'almacenero']);
-    }
-
-    function puedeGestionarAduana() {
-      return hasRole(['administrador', 'gerencia', 'almacenero', 'aduanas']);
-    }
-
-    function puedeGestionarMaquinaria() {
-      return hasRole(['administrador', 'gerencia', 'almacenero']);
     }
 
 
@@ -402,12 +396,24 @@ service cloud.firestore {
         && optTs(data, 'reabiertoEn');
     }
 
+    function canCreateCierreProfile(u) {
+      return isActiveData(u)
+        && (
+          isSuperAdminData(u)
+          || u.get('rol', '') in ['administrador', 'contabilidad']
+          || hasCustomPerm(u, 'kardex', 'crear')
+        )
+        && isValidCierreMensual(request.resource.data);
+    }
+
     function canUpdateCierreProfile(u) {
       let callerIsAdmin = isSuperAdminData(u) || u.get('rol', '') == 'administrador';
-      let callerIsContab = callerIsAdmin || u.get('rol', '') == 'contabilidad';
+      let callerCanClose = callerIsAdmin
+        || u.get('rol', '') == 'contabilidad'
+        || hasCustomPerm(u, 'kardex', 'crear');
       let isClosed = resource.data.get('estado', '') == 'Cerrado' || resource.data.get('cerrado', false) == true;
       return isActiveData(u)
-        && callerIsContab
+        && callerCanClose
         && (!isClosed || callerIsAdmin)
         && isValidCierreMensual(request.resource.data);
     }
@@ -465,13 +471,50 @@ service cloud.firestore {
         && (!changed.hasAny(['actualizadoEn']) || request.resource.data.get('actualizadoEn', null) is timestamp);
     }
 
+    function isKardexInventarioUpdate(u) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+          u.get('rol', '') == 'contabilidad'
+          || hasCustomPerm(u, 'kardex', 'crear')
+          || hasCustomPerm(u, 'kardex', 'editar')
+        )
+        && changed.hasOnly(['stock', 'costoPromedio', 'totalSalidas', 'actualizadoEn', 'actualizadoPor'])
+        && (!changed.hasAny(['stock']) || request.resource.data.get('stock', null) is number)
+        && (!changed.hasAny(['costoPromedio']) || request.resource.data.get('costoPromedio', null) is number)
+        && (!changed.hasAny(['totalSalidas']) || request.resource.data.get('totalSalidas', null) is number)
+        && (!changed.hasAny(['actualizadoEn']) || request.resource.data.get('actualizadoEn', null) is timestamp)
+        && (!changed.hasAny(['actualizadoPor']) || (
+          request.resource.data.get('actualizadoPor', null) is string
+          && request.resource.data.actualizadoPor.size() <= 150
+        ));
+    }
+
+    function canCreateInventarioProfile(u) {
+      return isActiveData(u)
+        && (
+          isSuperAdminData(u)
+          || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero']
+          || hasCustomPerm(u, 'inventario', 'crear')
+        )
+        && isValidInventarioItem(request.resource.data);
+    }
+
     function canUpdateInventarioProfile(u) {
       let isWriter = isSuperAdminData(u)
         || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero']
         || hasCustomPerm(u, 'inventario', 'editar');
       return isActiveData(u)
-        && (isWriter || isStockOnlyInventarioUpdate())
+        && (isWriter || isStockOnlyInventarioUpdate() || isKardexInventarioUpdate(u))
         && isValidInventarioItem(request.resource.data);
+    }
+
+    function canDeleteInventarioProfile(u) {
+      return isActiveData(u)
+        && (
+          isSuperAdminData(u)
+          || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero']
+          || hasCustomPerm(u, 'inventario', 'eliminar')
+        );
     }
 
     function isValidActivoPesado(data) {
@@ -492,6 +535,67 @@ service cloud.firestore {
         && optDateOrTs(data, 'actualizadoEn');
     }
 
+    function canManageMaquinariaProfile(u, accion) {
+      return isActiveData(u) && (
+        isSuperAdminData(u)
+        || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero']
+        || hasCustomPerm(u, 'maquinaria', accion)
+      );
+    }
+
+    // Editable/cancellable Venta & Transporte operational forms (keeps auditoria/{id} strictly immutable)
+    function isValidFormularioActivo(data) {
+      return data.keys().size() <= 35
+        && ('modulo' in data) && data.modulo is string && data.modulo in ['Maquinaria', 'Equipos']
+        && optStr(data, 'accion', 80)
+        && optStr(data, 'estadoNuevo', 80)
+        && optStr(data, 'estadoAnterior', 80)
+        && optStr(data, 'detalle', 5000)
+        && optStr(data, 'usuario', 150)
+        && optStr(data, 'rol', 60)
+        && optStr(data, 'creadoPor', 150)
+        && optStr(data, 'actualizadoPor', 150)
+        && optStr(data, 'maquinaId', 128)
+        && optStr(data, 'equipoId', 128)
+        && optStr(data, 'origenAuditoriaId', 128)
+        && optList(data, 'maquinasIds', 200)
+        && optList(data, 'equiposIds', 200)
+        && optList(data, 'maquinasInfo', 200)
+        && optList(data, 'equiposInfo', 200)
+        && optMap(data, 'datosTransporte', 50)
+        && (!('anulado' in data) || data.anulado == null || data.anulado is bool)
+        && optDateOrTs(data, 'fecha')
+        && optDateOrTs(data, 'creadoEn')
+        && optDateOrTs(data, 'actualizadoEn');
+    }
+
+    function canWriteFormularioActivoProfile(u, data) {
+      return isActiveData(u)
+        && isValidFormularioActivo(data)
+        && (
+          data.modulo == 'Equipos'
+          || (data.modulo == 'Maquinaria' && (
+            isSuperAdminData(u)
+            || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero']
+            || hasCustomPerm(u, 'maquinaria', 'crear')
+            || hasCustomPerm(u, 'maquinaria', 'editar')
+          ))
+        );
+    }
+
+    function canDeleteFormularioActivoProfile(u, res) {
+      let mod = res.get('modulo', '');
+      return isActiveData(u)
+        && (
+          mod == 'Equipos'
+          || (mod == 'Maquinaria' && (
+            isSuperAdminData(u)
+            || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero']
+            || hasCustomPerm(u, 'maquinaria', 'eliminar')
+          ))
+        );
+    }
+
     function isValidAduanaDoc(data) {
       return data.keys().size() <= 35
         && optStr(data, 'descripcionMercaderia', 1000)
@@ -506,6 +610,14 @@ service cloud.firestore {
         && optStr(data, 'dimUrl', 1000000)
         && optDateOrTs(data, 'creadoEn')
         && optDateOrTs(data, 'actualizadoEn');
+    }
+
+    function canManageAduanaProfile(u, accion) {
+      return isActiveData(u) && (
+        isSuperAdminData(u)
+        || u.get('rol', '') in ['administrador', 'gerencia', 'almacenero', 'aduanas']
+        || hasCustomPerm(u, 'aduana', accion)
+      );
     }
 
     function isValidSalidaDoc(data) {
@@ -651,8 +763,7 @@ service cloud.firestore {
     // SEC-PEN-04: Accounting period closing / Period Locking snapshots
     match /kardex_cierres_mensuales/{periodoId} {
       allow read: if isActive();
-      allow create: if hasRole(['administrador', 'contabilidad'])
-                    && isValidCierreMensual(request.resource.data);
+      allow create: if userDocExists() && canCreateCierreProfile(userData());
       allow update: if userDocExists() && canUpdateCierreProfile(userData());
       allow delete: if false;
     }
@@ -664,8 +775,14 @@ service cloud.firestore {
 
     match /maquinaria/{id} {
       allow read: if isActive();
-      allow create, update: if puedeGestionarMaquinaria() && isValidActivoPesado(request.resource.data);
-      allow delete: if puedeGestionarMaquinaria();
+      allow create: if userDocExists()
+                    && canManageMaquinariaProfile(userData(), 'crear')
+                    && isValidActivoPesado(request.resource.data);
+      allow update: if userDocExists()
+                    && canManageMaquinariaProfile(userData(), 'editar')
+                    && isValidActivoPesado(request.resource.data);
+      allow delete: if userDocExists()
+                    && canManageMaquinariaProfile(userData(), 'eliminar');
     }
 
     match /equipos/{id} {
@@ -674,11 +791,24 @@ service cloud.firestore {
       allow delete: if isActive();
     }
 
+    // Editable/cancellable Venta & Transporte forms for Maquinaria & Equipos
+    // (keeps auditoria/{id} strictly append-only / immutable)
+    match /formularios_activos/{id} {
+      allow read: if isActive();
+      allow create: if userDocExists()
+                    && canWriteFormularioActivoProfile(userData(), request.resource.data);
+      allow update: if userDocExists()
+                    && request.resource.data.get('modulo', '') == resource.data.get('modulo', '')
+                    && canWriteFormularioActivoProfile(userData(), request.resource.data);
+      allow delete: if userDocExists()
+                    && canDeleteFormularioActivoProfile(userData(), resource.data);
+    }
+
     match /inventario/{id} {
       allow read: if isActive();
-      allow create: if puedeEscribirInventario() && isValidInventarioItem(request.resource.data);
+      allow create: if userDocExists() && canCreateInventarioProfile(userData());
       allow update: if userDocExists() && canUpdateInventarioProfile(userData());
-      allow delete: if puedeEscribirInventario();
+      allow delete: if userDocExists() && canDeleteInventarioProfile(userData());
     }
 
     match /ingresos/{id} {
@@ -706,9 +836,15 @@ service cloud.firestore {
     }
 
     match /aduana/{id} {
-      allow read: if puedeGestionarAduana();
-      allow create, update: if puedeGestionarAduana() && isValidAduanaDoc(request.resource.data);
-      allow delete: if puedeGestionarAduana();
+      allow read: if userDocExists() && canManageAduanaProfile(userData(), 'ver');
+      allow create: if userDocExists()
+                    && canManageAduanaProfile(userData(), 'crear')
+                    && isValidAduanaDoc(request.resource.data);
+      allow update: if userDocExists()
+                    && canManageAduanaProfile(userData(), 'editar')
+                    && isValidAduanaDoc(request.resource.data);
+      allow delete: if userDocExists()
+                    && canManageAduanaProfile(userData(), 'eliminar');
     }
 
     match /compras_articulos/{id} {

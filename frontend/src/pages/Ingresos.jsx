@@ -102,7 +102,11 @@ export default function Ingresos() {
   const handleGuardar = async (data) => {
     try {
       const item = items.find(i => i.id === data.itemId)
-      await registrarIngreso({ ...data, itemDescripcion: item?.descripcion, itemCodigo: item?.codigo }, perfil.nombre)
+      await registrarIngreso(
+        { ...data, itemDescripcion: item?.descripcion || '', itemCodigo: item?.codigo ?? '' },
+        perfil?.nombre || 'Sistema',
+        perfil?.rol || 'Usuario'
+      )
       toast.success(isZh ? '入库登记成功，库存已更新' : 'Ingreso registrado y stock actualizado')
       setModal(false)
     } catch (e) { toast.error((isZh ? '错误: ' : 'Error: ') + e.message) }

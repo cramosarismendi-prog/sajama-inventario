@@ -198,7 +198,7 @@ function FormAduana({ registro, onGuardar, onCancelar }) {
 export default function Aduana() {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
-  const { perfil, tienePermiso } = useAuth()
+  const { perfil, puede, esSuperAdmin } = useAuth()
   const [registros, setRegistros] = useState([])
   const [loading,   setLoading]   = useState(true)
   const [modalOpen, setModal]     = useState(false)
@@ -208,13 +208,14 @@ export default function Aduana() {
   useEffect(() => {
     const unsub = onSnapshot(
       query(collection(db, 'aduana'), orderBy('creadoEn', 'desc')),
-      snap => { setRegistros(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false) }
+      snap => { setRegistros(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false) },
+      err => { console.warn('Error cargando aduana:', err.message); setLoading(false) }
     )
     return unsub
   }, [])
 
-  const canEdit = tienePermiso('aduana', 'crear') || tienePermiso('aduana', 'editar') || ['administrador', 'gerencia', 'almacenero', 'aduanas'].includes(perfil?.rol)
-  const canDelete = tienePermiso('aduana', 'eliminar') || ['administrador', 'aduanas'].includes(perfil?.rol)
+  const canEdit = Boolean(esSuperAdmin || puede('aduana', 'crear') || puede('aduana', 'editar'))
+  const canDelete = Boolean(esSuperAdmin || puede('aduana', 'eliminar'))
 
   const handleGuardar = async (data) => {
     try {

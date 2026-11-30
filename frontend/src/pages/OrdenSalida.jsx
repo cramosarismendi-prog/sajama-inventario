@@ -10,6 +10,7 @@ import { db } from '../services/firebase'
 import { useScannerQR, parsearQR } from '../hooks/useScannerQR'
 import { traducirAlChino } from '../services/traduccion'
 import { registrarAccion } from '../services/auditoria'
+import { abrirVentanaImpresion } from '../utils/imprimir'
 import toast from 'react-hot-toast'
 
 const FILAS_INICIALES = 5
@@ -93,7 +94,10 @@ export default function OrdenSalida() {
     const parsed = parsearQR(textoQR)
     if (!parsed) { toast.error('QR no reconocido'); return }
 
-    const item = items.find(i => String(i.codigo) === String(parsed.codigo))
+    const item = items.find(i =>
+      (i.serie && String(i.serie).trim().toLowerCase() === String(parsed.serie || '').trim().toLowerCase()) ||
+      String(i.codigo) === String(parsed.serie || '')
+    )
 
     let descZh = item?.descripcionZh || ''
     if (!descZh && parsed.descripcion && parsed.descripcion.length > 2) {
@@ -200,22 +204,30 @@ export default function OrdenSalida() {
       toast.error('Agrega al menos un ítem antes de guardar')
       return false
     }
-    const filasConTotal = filasValidas.map(f => ({
-      ...f,
-      precioTotal: (Number(f.cantidad) || 0) * (Number(f.precioUnitario) || 0),
-    }))
+    const filasConTotal = filasValidas.map(f => {
+      const { unidadEsOtro: _ign, ...limpia } = f
+      return {
+        ...limpia,
+        precioTotal: (Number(limpia.cantidad) || 0) * (Number(limpia.precioUnitario) || 0),
+      }
+    })
+
+    // Agrupar cantidades por itemId (evita errores cuando un mismo ítem aparece en más de una fila)
+    const mapaActual = {}
+    filasConTotal.forEach(f => {
+      if (f.itemId) {
+        mapaActual[f.itemId] = (mapaActual[f.itemId] || 0) + (Number(f.cantidad) || 0)
+      }
+    })
 
     // Validar stock suficiente considerando solo la DIFERENCIA respecto a lo ya descontado
-    for (const f of filasConTotal) {
-      if (f.itemId) {
-        const it = items.find(i => i.id === f.itemId)
-        const cantNueva = Number(f.cantidad) || 0
-        const cantAnterior = filasPersistidasRef.current[f.itemId] || 0
-        const delta = cantNueva - cantAnterior
-        if (it && delta > (it.stock || 0)) {
-          toast.error(`Stock insuficiente para "${it.descripcion}": disponible ${it.stock || 0}, necesitas ${delta} más`)
-          return false
-        }
+    for (const [itemId, cantNueva] of Object.entries(mapaActual)) {
+      const it = items.find(i => i.id === itemId)
+      const cantAnterior = filasPersistidasRef.current[itemId] || 0
+      const delta = cantNueva - cantAnterior
+      if (it && delta > (it.stock || 0)) {
+        toast.error(`Stock insuficiente para "${it.descripcion}": disponible ${it.stock || 0}, necesitas ${delta} más`)
+        return false
       }
     }
 
@@ -247,12 +259,11 @@ export default function OrdenSalida() {
       // Aplica solo la DIFERENCIA de stock respecto a lo persistido anteriormente.
       // Ítems que ya no están en la orden (se borraron) también devuelven su stock.
       const itemsTocados = new Set([
-        ...filasConTotal.filter(f => f.itemId).map(f => f.itemId),
+        ...Object.keys(mapaActual),
         ...Object.keys(filasPersistidasRef.current),
       ])
       itemsTocados.forEach(itemId => {
-        const filaActual = filasConTotal.find(f => f.itemId === itemId)
-        const cantNueva = filaActual ? (Number(filaActual.cantidad) || 0) : 0
+        const cantNueva = mapaActual[itemId] || 0
         const cantAnterior = filasPersistidasRef.current[itemId] || 0
         const delta = cantNueva - cantAnterior
         if (delta !== 0) {
@@ -274,9 +285,7 @@ export default function OrdenSalida() {
 
       // Actualiza las referencias de control para la próxima edición
       docIdRef.current = ordenRef.id
-      const nuevoMapa = {}
-      filasConTotal.forEach(f => { if (f.itemId) nuevoMapa[f.itemId] = Number(f.cantidad) || 0 })
-      filasPersistidasRef.current = nuevoMapa
+      filasPersistidasRef.current = mapaActual
 
       getItems().then(setItems)
       setGuardadoUnaVez(true)
@@ -288,10 +297,11 @@ export default function OrdenSalida() {
   }
 
   const guardar = async () => {
+    const eraEdicion = Boolean(docIdRef.current)
     setGuardando(true)
     const numero = await asegurarNumero()
     const ok = await guardarOrden(numero)
-    if (ok) toast.success(docIdRef.current ? 'Orden actualizada correctamente' : 'Orden guardada correctamente')
+    if (ok) toast.success(eraEdicion ? 'Orden actualizada correctamente' : 'Orden guardada correctamente')
     setGuardando(false)
   }
 
@@ -426,9 +436,7 @@ window.onload = () => {
 <\/script>
 </body></html>`
 
-    const w = window.open('','_blank','width=1100,height=750')
-    w.document.write(html)
-    w.document.close()
+    abrirVentanaImpresion(html, 'width=1100,height=750')
   }
 
   const nuevaOrden = () => {
@@ -586,19 +594,27 @@ window.onload = () => {
                   <td className="td p-1">
                     <select
                       className="w-full text-xs border border-gray-200 rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-primary-light"
-                      value={UNIDADES.includes(f.unidad) ? f.unidad : (f.unidad ? 'OTRO' : '')}
+                      value={f.unidadEsOtro ? 'OTRO' : (UNIDADES.includes(f.unidad) ? f.unidad : (f.unidad ? 'OTRO' : ''))}
                       onChange={e => {
                         if (e.target.value === 'OTRO') {
-                          actualizarFila(idx, 'unidad', '')
+                          setFilas(prev => {
+                            const n = [...prev]
+                            n[idx] = { ...n[idx], unidadEsOtro: true, unidad: UNIDADES.includes(n[idx].unidad) ? '' : n[idx].unidad }
+                            return n
+                          })
                         } else {
-                          actualizarFila(idx, 'unidad', e.target.value)
+                          setFilas(prev => {
+                            const n = [...prev]
+                            n[idx] = { ...n[idx], unidadEsOtro: false, unidad: e.target.value }
+                            return n
+                          })
                         }
                       }}
                     >
                       <option value="">—</option>
                       {UNIDADES.map(u => <option key={u} value={u}>{u}</option>)}
                     </select>
-                    {(!UNIDADES.includes(f.unidad) && f.unidad !== '') && (
+                    {(f.unidadEsOtro || (!UNIDADES.includes(f.unidad) && f.unidad !== '')) && (
                       <input
                         className="w-full text-xs border border-gray-200 rounded px-1 py-0.5 mt-1 focus:outline-none"
                         placeholder="Especificar..."
