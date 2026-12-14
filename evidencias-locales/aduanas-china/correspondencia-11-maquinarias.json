@@ -1,0 +1,305 @@
+{
+  "generadoEn": "2026-12-14T16:55:25.496Z",
+  "entorno": "SOLO_LOCAL_EMULADORES",
+  "totalMaquinarias": 11,
+  "totalPdfs": 44,
+  "items": [
+    {
+      "codigo": "MAQ-01",
+      "empresa": "SAJAMA S.R.L.",
+      "nombreEs": "Excavadora Hidráulica XCMG",
+      "nombreZh": "徐工液压履带式挖掘机",
+      "modelo": "XE215DA",
+      "serieChasis": "XUG0215DVPB014821",
+      "precioUsd": 88500,
+      "numPoliza": "DIM-2026-401-00101",
+      "blReferencia": "COSU6391842101 / MSKU40FR101",
+      "facturaReferencia": "INV-XCMG2026-0101",
+      "listaEmpaqueReferencia": "PL-XCMG2026-0101",
+      "dimReferencia": "DIM-2026-401-00101",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-01/01_BL_MAQ-01_COSU6391842101.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-01/02_Factura_MAQ-01_INV-XCMG2026-0101.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-01/03_PackingList_MAQ-01_PL-XCMG2026-0101.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-01/04_DIM_MAQ-01_DIM-2026-401-00101.pdf"
+      },
+      "tamanosBytes": {
+        "dim": 131721,
+        "bl": 126112,
+        "factura": 113097,
+        "packingList": 114949
+      },
+      "totalBase64EstimadoBytes": 668155
+    },
+    {
+      "codigo": "MAQ-02",
+      "empresa": "SAJAMA S.R.L.",
+      "nombreEs": "Volqueta SINOTRUK HOWO 6x4",
+      "nombreZh": "中国重汽豪沃6x4自卸车",
+      "modelo": "ZZ3257N3847A",
+      "serieChasis": "LZZ5ELNB9PN482910",
+      "precioUsd": 62000,
+      "numPoliza": "DIM-2026-401-00102",
+      "blReferencia": "COSU6391842102 / RORO-TJ-202",
+      "facturaReferencia": "INV-HOWO2026-0102",
+      "listaEmpaqueReferencia": "PL-HOWO2026-0102",
+      "dimReferencia": "DIM-2026-401-00102",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-02/01_BL_MAQ-02_COSU6391842102.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-02/02_Factura_MAQ-02_INV-HOWO2026-0102.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-02/03_PackingList_MAQ-02_PL-HOWO2026-0102.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-02/04_DIM_MAQ-02_DIM-2026-401-00102.pdf"
+      },
+      "tamanosBytes": {
+        "packingList": 114503,
+        "factura": 112160,
+        "bl": 125149,
+        "dim": 130063
+      },
+      "totalBase64EstimadoBytes": 662669
+    },
+    {
+      "codigo": "MAQ-03",
+      "empresa": "SAJAMA S.R.L.",
+      "nombreEs": "Pala Cargadora Frontal SDLG",
+      "nombreZh": "山东临工轮式装载机",
+      "modelo": "L956F",
+      "serieChasis": "VLG0956FEPN031405",
+      "precioUsd": 54800,
+      "numPoliza": "DIM-2026-401-00103",
+      "blReferencia": "COSU6391842103 / TCNU40FR303",
+      "facturaReferencia": "INV-SDLG2026-0103",
+      "listaEmpaqueReferencia": "PL-SDLG2026-0103",
+      "dimReferencia": "DIM-2026-401-00103",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-03/01_BL_MAQ-03_COSU6391842103.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-03/02_Factura_MAQ-03_INV-SDLG2026-0103.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-03/03_PackingList_MAQ-03_PL-SDLG2026-0103.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-03/04_DIM_MAQ-03_DIM-2026-401-00103.pdf"
+      },
+      "tamanosBytes": {
+        "bl": 124238,
+        "packingList": 111510,
+        "factura": 109806,
+        "dim": 129698
+      },
+      "totalBase64EstimadoBytes": 653596
+    },
+    {
+      "codigo": "MAQ-04",
+      "empresa": "RUNXINCORP S.R.L.",
+      "nombreEs": "Excavadora SANY Oruga",
+      "nombreZh": "三一重工履带式挖掘机",
+      "modelo": "SY365H",
+      "serieChasis": "SY0365HCB26089114",
+      "precioUsd": 142000,
+      "numPoliza": "DIM-2026-401-00104",
+      "blReferencia": "COSU6391842104 / CMAU40FR404",
+      "facturaReferencia": "INV-SANY2026-0104",
+      "listaEmpaqueReferencia": "PL-SANY2026-0104",
+      "dimReferencia": "DIM-2026-401-00104",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-04/01_BL_MAQ-04_COSU6391842104.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-04/02_Factura_MAQ-04_INV-SANY2026-0104.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-04/03_PackingList_MAQ-04_PL-SANY2026-0104.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-04/04_DIM_MAQ-04_DIM-2026-401-00104.pdf"
+      },
+      "tamanosBytes": {
+        "bl": 124161,
+        "factura": 110742,
+        "dim": 130533,
+        "packingList": 112016
+      },
+      "totalBase64EstimadoBytes": 656610
+    },
+    {
+      "codigo": "MAQ-05",
+      "empresa": "RUNXINCORP S.R.L.",
+      "nombreEs": "Volqueta SHACMAN F3000 8x4",
+      "nombreZh": "陕汽德龙F3000 8x4自卸车",
+      "modelo": "SX3318DT366",
+      "serieChasis": "LZGJL5T48PX077312",
+      "precioUsd": 74500,
+      "numPoliza": "DIM-2026-401-00105",
+      "blReferencia": "COSU6391842105 / RORO-QD-505",
+      "facturaReferencia": "INV-SHAC2026-0105",
+      "listaEmpaqueReferencia": "PL-SHAC2026-0105",
+      "dimReferencia": "DIM-2026-401-00105",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-05/01_BL_MAQ-05_COSU6391842105.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-05/02_Factura_MAQ-05_INV-SHAC2026-0105.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-05/03_PackingList_MAQ-05_PL-SHAC2026-0105.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-05/04_DIM_MAQ-05_DIM-2026-401-00105.pdf"
+      },
+      "tamanosBytes": {
+        "bl": 124946,
+        "factura": 111582,
+        "dim": 129972,
+        "packingList": 113638
+      },
+      "totalBase64EstimadoBytes": 660290
+    },
+    {
+      "codigo": "MAQ-06",
+      "empresa": "RUNXINCORP S.R.L.",
+      "nombreEs": "Retroexcavadora LIUGONG 4x4",
+      "nombreZh": "柳工4x4两头忙挖掘装载机",
+      "modelo": "CLG777A",
+      "serieChasis": "LGC777A0XPB519044",
+      "precioUsd": 48900,
+      "numPoliza": "DIM-2026-401-00106",
+      "blReferencia": "COSU6391842106 / OOLU40OT606",
+      "facturaReferencia": "INV-LG2026-0106",
+      "listaEmpaqueReferencia": "PL-LG2026-0106",
+      "dimReferencia": "DIM-2026-401-00106",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-06/01_BL_MAQ-06_COSU6391842106.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-06/02_Factura_MAQ-06_INV-LG2026-0106.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-06/03_PackingList_MAQ-06_PL-LG2026-0106.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-06/04_DIM_MAQ-06_DIM-2026-401-00106.pdf"
+      },
+      "tamanosBytes": {
+        "bl": 125163,
+        "factura": 111560,
+        "packingList": 112793,
+        "dim": 130893
+      },
+      "totalBase64EstimadoBytes": 660661
+    },
+    {
+      "codigo": "MAQ-07",
+      "empresa": "GOLDEN SHIELD S.R.L.",
+      "nombreEs": "Tractor Oruga SHANTUI",
+      "nombreZh": "山推履带式推土机",
+      "modelo": "SD22",
+      "serieChasis": "ST0220D24PB092188",
+      "precioUsd": 118000,
+      "numPoliza": "DIM-2026-401-00107",
+      "blReferencia": "COSU6391842107 / HLXU40FR707",
+      "facturaReferencia": "INV-SHAN2026-0107",
+      "listaEmpaqueReferencia": "PL-SHAN2026-0107",
+      "dimReferencia": "DIM-2026-401-00107",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-07/01_BL_MAQ-07_COSU6391842107.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-07/02_Factura_MAQ-07_INV-SHAN2026-0107.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-07/03_PackingList_MAQ-07_PL-SHAN2026-0107.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-07/04_DIM_MAQ-07_DIM-2026-401-00107.pdf"
+      },
+      "tamanosBytes": {
+        "bl": 124529,
+        "packingList": 113017,
+        "factura": 109694,
+        "dim": 129680
+      },
+      "totalBase64EstimadoBytes": 655881
+    },
+    {
+      "codigo": "MAQ-08",
+      "empresa": "GOLDEN SHIELD S.R.L.",
+      "nombreEs": "Motoniveladora XCMG",
+      "nombreZh": "徐工矿用平地机",
+      "modelo": "GR1805",
+      "serieChasis": "XUG1805GVPB044672",
+      "precioUsd": 96400,
+      "numPoliza": "DIM-2026-401-00108",
+      "blReferencia": "COSU6391842108 / RORO-SH-808",
+      "facturaReferencia": "INV-XCMG2026-0108",
+      "listaEmpaqueReferencia": "PL-XCMG2026-0108",
+      "dimReferencia": "DIM-2026-401-00108",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-08/01_BL_MAQ-08_COSU6391842108.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-08/02_Factura_MAQ-08_INV-XCMG2026-0108.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-08/03_PackingList_MAQ-08_PL-XCMG2026-0108.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-08/04_DIM_MAQ-08_DIM-2026-401-00108.pdf"
+      },
+      "tamanosBytes": {
+        "bl": 123814,
+        "packingList": 113929,
+        "dim": 129499,
+        "factura": 112175
+      },
+      "totalBase64EstimadoBytes": 659302
+    },
+    {
+      "codigo": "MAQ-09",
+      "empresa": "EMPRESA JIM ALEX",
+      "nombreEs": "Rodillo Compactador LONKING",
+      "nombreZh": "龙工单钢轮振动压路机",
+      "modelo": "CDM514B",
+      "serieChasis": "LKG514B0LPB620391",
+      "precioUsd": 46200,
+      "numPoliza": "DIM-2026-401-00109",
+      "blReferencia": "COSU6391842109 / MSCU40OT909",
+      "facturaReferencia": "INV-LONK2026-0109",
+      "listaEmpaqueReferencia": "PL-LONK2026-0109",
+      "dimReferencia": "DIM-2026-401-00109",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-09/01_BL_MAQ-09_COSU6391842109.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-09/02_Factura_MAQ-09_INV-LONK2026-0109.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-09/03_PackingList_MAQ-09_PL-LONK2026-0109.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-09/04_DIM_MAQ-09_DIM-2026-401-00109.pdf"
+      },
+      "tamanosBytes": {
+        "dim": 129971,
+        "factura": 110066,
+        "packingList": 110944,
+        "bl": 124082
+      },
+      "totalBase64EstimadoBytes": 653337
+    },
+    {
+      "codigo": "MAQ-10",
+      "empresa": "EMPRESA JIM ALEX",
+      "nombreEs": "Volqueta SINOTRUK HOWO TX 6x4",
+      "nombreZh": "重汽豪沃TX 6x4自卸车",
+      "modelo": "ZZ3257V3847E",
+      "serieChasis": "LZZ5ELVB4PN613507",
+      "precioUsd": 68500,
+      "numPoliza": "DIM-2026-401-00110",
+      "blReferencia": "COSU6391842110 / RORO-TJ-110",
+      "facturaReferencia": "INV-HOWO2026-0110",
+      "listaEmpaqueReferencia": "PL-HOWO2026-0110",
+      "dimReferencia": "DIM-2026-401-00110",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-10/01_BL_MAQ-10_COSU6391842110.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-10/02_Factura_MAQ-10_INV-HOWO2026-0110.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-10/03_PackingList_MAQ-10_PL-HOWO2026-0110.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-10/04_DIM_MAQ-10_DIM-2026-401-00110.pdf"
+      },
+      "tamanosBytes": {
+        "bl": 125316,
+        "factura": 112322,
+        "packingList": 113993,
+        "dim": 130889
+      },
+      "totalBase64EstimadoBytes": 663553
+    },
+    {
+      "codigo": "MAQ-11",
+      "empresa": "SUPERCADENA",
+      "nombreEs": "Cargadora Frontal LIUGONG",
+      "nombreZh": "柳工856H MAX轮式装载机",
+      "modelo": "856H MAX",
+      "serieChasis": "LGC856H9XPB782219",
+      "precioUsd": 64000,
+      "numPoliza": "DIM-2026-401-00111",
+      "blReferencia": "COSU6391842111 / COSU40FR111",
+      "facturaReferencia": "INV-LG2026-0111",
+      "listaEmpaqueReferencia": "PL-LG2026-0111",
+      "dimReferencia": "DIM-2026-401-00111",
+      "archivosPdf": {
+        "bl": "evidencias-locales/aduanas-china/MAQ-11/01_BL_MAQ-11_COSU6391842111.pdf",
+        "factura": "evidencias-locales/aduanas-china/MAQ-11/02_Factura_MAQ-11_INV-LG2026-0111.pdf",
+        "packingList": "evidencias-locales/aduanas-china/MAQ-11/03_PackingList_MAQ-11_PL-LG2026-0111.pdf",
+        "dim": "evidencias-locales/aduanas-china/MAQ-11/04_DIM_MAQ-11_DIM-2026-401-00111.pdf"
+      },
+      "tamanosBytes": {
+        "factura": 110107,
+        "packingList": 111508,
+        "bl": 124611,
+        "dim": 129918
+      },
+      "totalBase64EstimadoBytes": 654818
+    }
+  ]
+}
