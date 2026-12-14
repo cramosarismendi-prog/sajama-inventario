@@ -31,10 +31,13 @@ const EMULATOR_PORTS = [
 ]
 
 const USUARIOS_LOCALES = [
-  { nombre: 'Administrador',          email: 'admin@sajama.com',      password: 'admin123',   rol: 'administrador', esSuperAdmin: true },
-  { nombre: 'Almacenero (Local)',     email: 'almacenero@sajama.com', password: 'almacen123', rol: 'almacenero',    esSuperAdmin: false },
-  { nombre: 'Taller Mecánico (Local)', email: 'taller@sajama.com',    password: 'taller123',  rol: 'taller',        esSuperAdmin: false },
-  { nombre: 'Aduanas (Local)',        email: 'aduanas@sajama.com',    password: 'aduanas123', rol: 'aduanas',       esSuperAdmin: false },
+  // Cuenta técnica interna para ejecutar el seed (no incluida en los 4 usuarios de demo RBAC)
+  { nombre: 'Administrador',                    email: 'admin@sajama.com',      password: 'admin123',    rol: 'administrador', esSuperAdmin: true  },
+  // 4 usuarios locales NO administradores para demostración de control RBAC
+  { nombre: 'Lic. Valeria Mendoza (Gerencia)',  email: 'gerencia@sajama.com',   password: 'gerencia123', rol: 'gerencia',      esSuperAdmin: false },
+  { nombre: 'Carlos Mamani (Almacenero)',       email: 'almacenero@sajama.com', password: 'almacen123',  rol: 'almacenero',    esSuperAdmin: false },
+  { nombre: 'Hugo Salinas (Taller Mecánico)',   email: 'taller@sajama.com',     password: 'taller123',   rol: 'taller',        esSuperAdmin: false },
+  { nombre: 'Sofía Paredes (Aduanas)',          email: 'aduanas@sajama.com',    password: 'aduanas123',  rol: 'aduanas',       esSuperAdmin: false },
 ]
 
 function checkTcpPort(host, port, timeoutMs = 2000) {
@@ -480,13 +483,67 @@ async function main() {
   console.log(`  - Abastecimiento Entradas:        ${snapIn.size} / 6`)
   console.log(`  - Abastecimiento Salidas:         ${snapOut.size} / 12 (${despachosVinculados} vinculadas a VIN/Serie de activos cargados)`)
 
+  // Verificación rápida RBAC de los 4 usuarios NO administradores en Firestore Emulator
+  console.log('\n[7/7] Verificando login y reglas RBAC de los 4 usuarios demo (sin admin)...')
+  const checkDenied = async (fn, desc) => {
+    try {
+      await fn()
+      throw new Error(`FALLO RBAC: se esperaba bloqueo en "${desc}" pero fue permitido`)
+    } catch (e) {
+      if (e.code === 'permission-denied' || String(e.message).includes('PERMISSION_DENIED')) {
+        console.log(`  OK Bloqueo RBAC verificado: ${desc}`)
+      } else {
+        throw e
+      }
+    }
+  }
+
+  // 1) Gerencia: lee usuarios y maquinaria, NO puede modificar configuracion/seguridad
+  await signInWithEmailAndPassword(auth, 'gerencia@sajama.com', 'gerencia123')
+  await getDocs(collection(db, 'maquinaria'))
+  await getDocs(collection(db, 'auditoria'))
+  await checkDenied(
+    () => setDoc(doc(db, 'configuracion', 'seguridad'), { notas: 'test-rbac' }, { merge: true }),
+    'gerencia -> escribir configuracion/seguridad'
+  )
+
+  // 2) Almacenero: lee maquinaria y aduana, NO puede leer auditoria ni listar usuarios
+  await signInWithEmailAndPassword(auth, 'almacenero@sajama.com', 'almacen123')
+  await getDocs(collection(db, 'maquinaria'))
+  await getDocs(collection(db, 'aduana'))
+  await checkDenied(
+    () => getDocs(collection(db, 'auditoria')),
+    'almacenero -> leer auditoria'
+  )
+
+  // 3) Taller: lee equipos/abastecimiento, NO puede leer aduana ni crear maquinaria
+  await signInWithEmailAndPassword(auth, 'taller@sajama.com', 'taller123')
+  await getDocs(collection(db, 'equipos'))
+  await checkDenied(
+    () => getDocs(collection(db, 'aduana')),
+    'taller -> leer aduana (PDFs chinos)'
+  )
+  await checkDenied(
+    () => setDoc(doc(db, 'maquinaria', 'test-rbac-taller'), { nombreEs: 'Intento no autorizado', estado: 'A la venta' }),
+    'taller -> crear maquinaria'
+  )
+
+  // 4) Aduanas: lee aduana y maquinaria, NO puede editar maquinaria ni leer auditoria
+  await signInWithEmailAndPassword(auth, 'aduanas@sajama.com', 'aduanas123')
+  await getDocs(collection(db, 'aduana'))
+  await getDocs(collection(db, 'maquinaria'))
+  await checkDenied(
+    () => updateDoc(doc(db, 'maquinaria', 'local-maq-01'), { estado: 'Vendido' }),
+    'aduanas -> modificar maquinaria (solo lectura)'
+  )
+
   await signOut(auth)
 
   if (snapMaq.size !== 11 || snapAdu.size !== 11 || matches1a1 !== 11 || snapEq.size !== 10) {
     throw new Error('Fallo en verificación de integridad local.')
   }
 
-  console.log('\nLISTO! Todos los datos fueron cargados EXCLUSIVAMENTE en los Emuladores Locales.')
+  console.log('\nLISTO! Todos los datos y los 4 usuarios RBAC fueron cargados y verificados EXCLUSIVAMENTE en Local.')
   process.exit(0)
 }
 

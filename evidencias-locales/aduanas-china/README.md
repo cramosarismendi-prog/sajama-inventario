@@ -47,10 +47,13 @@ Si el otro equipo ya tiene el proyecto clonado:
 4. Levantar el entorno local en **2 terminales de VS Code**:
    - **Terminal 1 (Emuladores Locales)**: `npm run emulators`
    - **Terminal 2 (Frontend Local)**: `npm run dev`
-5. Abrir la URL local que muestra Vite (`http://localhost:3000` o `http://localhost:5173`) e iniciar sesión con:
-   - Administrador: `admin@sajama.com` / `admin123`
-   - Aduanas: `aduanas@sajama.com` / `aduanas123`
-   - Almacenero: `almacenero@sajama.com` / `almacen123`
-   - Taller: `taller@sajama.com` / `taller123`
+5. Abrir `http://localhost:3000` e iniciar sesión con cualquiera de los **4 usuarios locales de demostración RBAC** (sin usar Administrador / Super Admin):
+
+| # | Usuario (Nombre) | Correo | Contraseña | Rol | Qué demuestra en RBAC |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| 1 | Lic. Valeria Mendoza | `gerencia@sajama.com` | `gerencia123` | `gerencia` | Acceso ejecutivo: ve **Auditoría**, **Usuarios** (solo lectura), **Reportes**, gestiona **Maquinaria**, **Equipos**, **Abastecimiento** (sin eliminar) y **Aduana** (sin eliminar); bloqueado para crear/editar usuarios o seguridad. |
+| 2 | Carlos Mamani | `almacenero@sajama.com` | `almacen123` | `almacenero` | Operación de almacén: crea/edita **Inventario**, **Compras**, **Órdenes**, **Aduana**, **Equipos** y **Abastecimiento**, y gestiona **Maquinaria**; sin acceso a **Usuarios** ni **Auditoría**, y sin permiso de eliminar en Inventario/Equipos/Abastecimiento. |
+| 3 | Hugo Salinas | `taller@sajama.com` | `taller123` | `taller` | Operativo restringido: solo lectura en **Inventario**, **Consultas** y **Equipos**; solo puede **crear** Órdenes de Salida y despachos en **Abastecimiento** (sin editar ni eliminar); bloqueado en **Aduana**, **Maquinaria**, **Usuarios** y **Auditoría**. |
+| 4 | Sofía Paredes | `aduanas@sajama.com` | `aduanas123` | `aduanas` | Especialista de aduanas: control total (`ver/crear/editar/eliminar`) en **Aduana** (11 expedientes con 44 PDFs chinos); **solo lectura** en **Maquinaria**, **Equipos**, **Inventario** y **Abastecimiento**; bloqueado para modificar maquinaria o emitir órdenes. |
 
 > Si alguna vez modificas `firebase/local-data/catalogo-11-maquinarias.json` y deseas regenerar los PDFs/PNGs desde cero, ejecuta `node firebase/generar-evidencias-china.mjs` (requiere Microsoft Edge o Chrome). Para solo cargar los archivos ya incluidos en el repositorio no se necesita regenerarlos.
