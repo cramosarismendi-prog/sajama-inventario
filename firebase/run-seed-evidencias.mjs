@@ -39,8 +39,9 @@ async function main() {
   const [authUp, fsUp, stUp] = await Promise.all([checkPort(9099), checkPort(8090), checkPort(9199)])
 
   if (authUp && fsUp && stUp) {
-    console.log('\n[LOCAL] Emuladores ya activos (9099/8090/9199). Ejecutando carga directa en local...')
+    console.log('\n[LOCAL] Emuladores ya activos (9099/8090/9199). Ejecutando carga completa en local...')
     await runCmd('node', ['seed-local-evidencias.mjs'], __dirname)
+    await runCmd('node', ['seed-local-inventario-kardex.mjs'], __dirname)
     console.log(`\n[LOCAL] Guardando respaldo local del emulador en ${EXPORT_DIR}...`)
     await runCmd('firebase', ['emulators:export', '--force', EXPORT_DIR, '--project', 'sajama-inventario'], __dirname)
     return
@@ -65,7 +66,7 @@ async function main() {
   } else {
     console.log(`\n[LOCAL] Equipo nuevo / sin emulator-data previo — iniciando emulador local limpio.`)
   }
-  args.push('"node seed-local-evidencias.mjs"')
+  args.push('"node seed-local-evidencias.mjs && node seed-local-inventario-kardex.mjs"')
 
   await runCmd('firebase', args, __dirname)
 }

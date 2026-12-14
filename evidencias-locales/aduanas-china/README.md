@@ -39,21 +39,21 @@ Si el otro equipo ya tiene el proyecto clonado:
    ```powershell
    git pull origin master
    ```
-3. Cargar automáticamente las 11 maquinarias, los 11 expedientes de Aduana (44 PDFs chinos), los 10 equipos y Abastecimiento en el **Emulador Local** *(con los emuladores apagados)*:
+3. Cargar automáticamente en el **Emulador Local** todos los módulos correlacionados (**11 Maquinarias**, **11 expedientes de Aduana con 44 PDFs chinos**, **10 Equipos**, **Abastecimiento**, **260 ítems de Inventario**, **12 Órdenes de Entrada**, **18 Órdenes de Salida** para **Reportes / Lista Maestra / Consultas** y las **4 capas de Kardex Contable**):
    ```powershell
    npm run seed:evidencias
    ```
-   *(Si ya tienes `npm run emulators` corriendo en otra terminal, ejecuta solo `node firebase/seed-local-evidencias.mjs`).*
 4. Levantar el entorno local en **2 terminales de VS Code**:
    - **Terminal 1 (Emuladores Locales)**: `npm run emulators`
    - **Terminal 2 (Frontend Local)**: `npm run dev`
-5. Abrir `http://localhost:3000` e iniciar sesión con cualquiera de los **4 usuarios locales de demostración RBAC** (sin usar Administrador / Super Admin):
+5. Abrir `http://localhost:3000` e iniciar sesión con cualquiera de los **5 usuarios locales de demostración RBAC** (sin usar Administrador / Super Admin):
 
 | # | Usuario (Nombre) | Correo | Contraseña | Rol | Qué demuestra en RBAC |
 | :-: | :--- | :--- | :--- | :--- | :--- |
-| 1 | Lic. Valeria Mendoza | `gerencia@sajama.com` | `gerencia123` | `gerencia` | Acceso ejecutivo: ve **Auditoría**, **Usuarios** (solo lectura), **Reportes**, gestiona **Maquinaria**, **Equipos**, **Abastecimiento** (sin eliminar) y **Aduana** (sin eliminar); bloqueado para crear/editar usuarios o seguridad. |
-| 2 | Carlos Mamani | `almacenero@sajama.com` | `almacen123` | `almacenero` | Operación de almacén: crea/edita **Inventario**, **Compras**, **Órdenes**, **Aduana**, **Equipos** y **Abastecimiento**, y gestiona **Maquinaria**; sin acceso a **Usuarios** ni **Auditoría**, y sin permiso de eliminar en Inventario/Equipos/Abastecimiento. |
-| 3 | Hugo Salinas | `taller@sajama.com` | `taller123` | `taller` | Operativo restringido: solo lectura en **Inventario**, **Consultas** y **Equipos**; solo puede **crear** Órdenes de Salida y despachos en **Abastecimiento** (sin editar ni eliminar); bloqueado en **Aduana**, **Maquinaria**, **Usuarios** y **Auditoría**. |
+| 1 | Lic. Valeria Mendoza | `gerencia@sajama.com` | `gerencia123` | `gerencia` | Acceso ejecutivo: ve **Auditoría**, **Usuarios** (solo lectura), **Reportes**, **Lista Maestra** y **Kardex** (solo lectura); gestiona **Maquinaria**, **Equipos**, **Abastecimiento** (sin eliminar) y **Aduana** (sin eliminar); bloqueado para crear/editar usuarios o seguridad. |
+| 2 | Carlos Mamani | `almacenero@sajama.com` | `almacen123` | `almacenero` | Operación de almacén: crea/edita **Inventario** (260 ítems), **Compras**, **Órdenes**, **Aduana**, **Equipos** y **Abastecimiento**, y gestiona **Maquinaria**; sin acceso a **Usuarios**, **Auditoría** ni **Kardex**. |
+| 3 | Hugo Salinas | `taller@sajama.com` | `taller123` | `taller` | Operativo restringido: solo lectura en **Inventario**, **Consultas** y **Equipos**; solo puede **crear** Órdenes de Salida y despachos en **Abastecimiento** (sin editar ni eliminar); bloqueado en **Aduana**, **Maquinaria**, **Kardex**, **Usuarios** y **Auditoría**. |
 | 4 | Sofía Paredes | `aduanas@sajama.com` | `aduanas123` | `aduanas` | Especialista de aduanas: control total (`ver/crear/editar/eliminar`) en **Aduana** (11 expedientes con 44 PDFs chinos); **solo lectura** en **Maquinaria**, **Equipos**, **Inventario** y **Abastecimiento**; bloqueado para modificar maquinaria o emitir órdenes. |
+| 5 | Lic. Mariana Torrez | `contabilidad@sajama.com` | `contabilidad123` | `contabilidad` | **Acceso completo a Kardex Contable (4 capas)**: Catálogo Valorado (260 ítems), Libro Diario (60 asientos CPP), Cierres Mensuales (`2026-09`, `2026-10`, `2026-11` cerrados + `2026-12` abierto) y Conciliaciones Físicas (4 actas); además ve **Reportes**, **Inventario**, **Compras** y **Abastecimiento**. Bloqueada para reabrir periodos cerrados (solo Admin), tocar seguridad o editar Maquinaria. |
 
 > Si alguna vez modificas `firebase/local-data/catalogo-11-maquinarias.json` y deseas regenerar los PDFs/PNGs desde cero, ejecuta `node firebase/generar-evidencias-china.mjs` (requiere Microsoft Edge o Chrome). Para solo cargar los archivos ya incluidos en el repositorio no se necesita regenerarlos.

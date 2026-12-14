@@ -31,13 +31,56 @@ const EMULATOR_PORTS = [
 ]
 
 const USUARIOS_LOCALES = [
-  // Cuenta técnica interna para ejecutar el seed (no incluida en los 4 usuarios de demo RBAC)
-  { nombre: 'Administrador',                    email: 'admin@sajama.com',      password: 'admin123',    rol: 'administrador', esSuperAdmin: true  },
-  // 4 usuarios locales NO administradores para demostración de control RBAC
-  { nombre: 'Lic. Valeria Mendoza (Gerencia)',  email: 'gerencia@sajama.com',   password: 'gerencia123', rol: 'gerencia',      esSuperAdmin: false },
-  { nombre: 'Carlos Mamani (Almacenero)',       email: 'almacenero@sajama.com', password: 'almacen123',  rol: 'almacenero',    esSuperAdmin: false },
-  { nombre: 'Hugo Salinas (Taller Mecánico)',   email: 'taller@sajama.com',     password: 'taller123',   rol: 'taller',        esSuperAdmin: false },
-  { nombre: 'Sofía Paredes (Aduanas)',          email: 'aduanas@sajama.com',    password: 'aduanas123',  rol: 'aduanas',       esSuperAdmin: false },
+  // Cuenta técnica interna para ejecutar el seed (con acceso completo a Kardex en local)
+  {
+    nombre: 'Administrador',
+    email: 'admin@sajama.com',
+    password: 'admin123',
+    rol: 'administrador',
+    esSuperAdmin: true,
+    permisosPersonalizados: { kardex: { ver: true, crear: true, editar: true, eliminar: true } },
+  },
+  // Usuarios locales NO administradores para demostración de control RBAC
+  {
+    nombre: 'Lic. Valeria Mendoza (Gerencia)',
+    email: 'gerencia@sajama.com',
+    password: 'gerencia123',
+    rol: 'gerencia',
+    esSuperAdmin: false,
+    permisosPersonalizados: { kardex: { ver: true, crear: false, editar: false, eliminar: false } },
+  },
+  {
+    nombre: 'Carlos Mamani (Almacenero)',
+    email: 'almacenero@sajama.com',
+    password: 'almacen123',
+    rol: 'almacenero',
+    esSuperAdmin: false,
+    permisosPersonalizados: null,
+  },
+  {
+    nombre: 'Hugo Salinas (Taller Mecánico)',
+    email: 'taller@sajama.com',
+    password: 'taller123',
+    rol: 'taller',
+    esSuperAdmin: false,
+    permisosPersonalizados: null,
+  },
+  {
+    nombre: 'Sofía Paredes (Aduanas)',
+    email: 'aduanas@sajama.com',
+    password: 'aduanas123',
+    rol: 'aduanas',
+    esSuperAdmin: false,
+    permisosPersonalizados: null,
+  },
+  {
+    nombre: 'Lic. Mariana Torrez (Contabilidad)',
+    email: 'contabilidad@sajama.com',
+    password: 'contabilidad123',
+    rol: 'contabilidad',
+    esSuperAdmin: false,
+    permisosPersonalizados: { kardex: { ver: true, crear: true, editar: true, eliminar: true } },
+  },
 ]
 
 function checkTcpPort(host, port, timeoutMs = 2000) {
@@ -195,6 +238,7 @@ async function main() {
         rol: u.rol,
         activo: true,
         esSuperAdmin: Boolean(u.esSuperAdmin),
+        permisosPersonalizados: u.permisosPersonalizados || null,
         creadoEn: serverTimestamp(),
       })
     } else {
@@ -203,6 +247,7 @@ async function main() {
         rol: u.rol,
         activo: true,
         esSuperAdmin: Boolean(u.esSuperAdmin),
+        permisosPersonalizados: u.permisosPersonalizados || null,
         actualizadoEn: serverTimestamp(),
       })
     }
@@ -535,6 +580,18 @@ async function main() {
   await checkDenied(
     () => updateDoc(doc(db, 'maquinaria', 'local-maq-01'), { estado: 'Vendido' }),
     'aduanas -> modificar maquinaria (solo lectura)'
+  )
+
+  // 5) Contabilidad: lee inventario/auditoria y tiene Kardex completo, NO puede escribir maquinaria ni seguridad
+  await signInWithEmailAndPassword(auth, 'contabilidad@sajama.com', 'contabilidad123')
+  await getDocs(collection(db, 'auditoria'))
+  await checkDenied(
+    () => setDoc(doc(db, 'configuracion', 'seguridad'), { notas: 'test-rbac-conta' }, { merge: true }),
+    'contabilidad -> escribir configuracion/seguridad'
+  )
+  await checkDenied(
+    () => updateDoc(doc(db, 'maquinaria', 'local-maq-01'), { estado: 'Vendido' }),
+    'contabilidad -> modificar maquinaria'
   )
 
   await signOut(auth)
