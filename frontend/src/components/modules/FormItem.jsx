@@ -46,7 +46,7 @@ export const obtenerSiguienteCodigo = async () => {
   }
 }
 
-const CATEGORIAS  = ['Maquinarias','Equipos','Repuestos','Materiales','Insumos']
+const CATEGORIAS  = ['Repuestos', 'Lubricantes', 'Insumos', 'Materiales', 'Equipos', 'Maquinarias']
 const EMPRESAS    = ['SAJAMA S.R.L.', 'RUNXINCORP S.R.L.', 'GOLDEN SHIELD S.R.L.', 'EMPRESA JIM ALEX', 'SUPERCADENA']
 const UNIDADES    = ['unidad','par','juego','litro','balde','caja','rollo','metro','kg','pieza']
 const UBICACIONES = [

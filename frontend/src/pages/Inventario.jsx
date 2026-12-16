@@ -13,7 +13,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 import FormItem from '../components/modules/FormItem'
 import { exportarInventarioExcel } from '../utils/exportar'
 
-const CATEGORIAS = ['Maquinarias', 'Equipos', 'Repuestos', 'Materiales', 'Insumos']
+const CATEGORIAS = ['Repuestos', 'Lubricantes', 'Insumos', 'Materiales', 'Equipos', 'Maquinarias']
 const EMPRESAS   = ['SAJAMA S.R.L.', 'RUNXINCORP S.R.L.', 'GOLDEN SHIELD S.R.L.', 'EMPRESA JIM ALEX', 'SUPERCADENA']
 
 // Fila memoizada para prevenir re-renders síncronos de nodos sin cambios y mantener alineación perfecta

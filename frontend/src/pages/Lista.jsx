@@ -84,15 +84,41 @@ export default function Lista() {
       }
     })
 
-    const categoriasKeys = ['Maquinarias', 'Equipos', 'Repuestos', 'Materiales', 'Insumos']
+    const categoriasKeys = ['Repuestos', 'Lubricantes', 'Maquinarias', 'Equipos', 'Insumos']
     const porCategoria = {}
     categoriasKeys.forEach(cat => {
-      const sub = items.filter(i => i.categoria === cat)
-      porCategoria[cat] = {
-        items: sub.length,
-        stock: sub.reduce((a, i) => a + (Number(i.stock) || 0), 0),
-        valor: sub.reduce((a, i) => a + ((Number(i.stock) || 0) * (Number(i.costoPromedio || i.precio) || 0)), 0),
-        porcentaje: items.length > 0 ? Math.round((sub.length / items.length) * 100) : 0,
+      if (cat === 'Maquinarias') {
+        const valorMaq = maquinarias.reduce((a, m) => a + (Number(m.precio) || (Number(m.precioUsd) || 0) * (Number(m.tipoCambio) || 12.58)), 0)
+        porCategoria[cat] = {
+          items: maquinarias.length,
+          stock: maquinarias.length,
+          valor: valorMaq,
+          porcentaje: (items.length + maquinarias.length + equipos.length) > 0
+            ? Math.round((maquinarias.length / (items.length + maquinarias.length + equipos.length)) * 100)
+            : 0,
+        }
+      } else if (cat === 'Equipos') {
+        const valorEq = equipos.reduce((a, e) => {
+          const cant = Number(e.cantidad) || 1
+          const unitBs = Number(e.precioBs) || ((Number(e.precioUsd || e.precio) || 0) * (Number(e.tipoCambio) || 12.58))
+          return a + cant * unitBs
+        }, 0)
+        porCategoria[cat] = {
+          items: equipos.length,
+          stock: totalUnidadesEquipos,
+          valor: valorEq,
+          porcentaje: (items.length + maquinarias.length + equipos.length) > 0
+            ? Math.round((equipos.length / (items.length + maquinarias.length + equipos.length)) * 100)
+            : 0,
+        }
+      } else {
+        const sub = items.filter(i => i.categoria === cat)
+        porCategoria[cat] = {
+          items: sub.length,
+          stock: sub.reduce((a, i) => a + (Number(i.stock) || 0), 0),
+          valor: sub.reduce((a, i) => a + ((Number(i.stock) || 0) * (Number(i.costoPromedio || i.precio) || 0)), 0),
+          porcentaje: items.length > 0 ? Math.round((sub.length / items.length) * 100) : 0,
+        }
       }
     })
 
@@ -106,7 +132,7 @@ export default function Lista() {
       porDestino,
       porCategoria,
     }
-  }, [items, ordenesEntrada, ordenesSalida, equipos])
+  }, [items, ordenesEntrada, ordenesSalida, maquinarias, equipos])
 
   const AUTORIZADORES = [
     {
@@ -179,11 +205,11 @@ export default function Lista() {
   ]
 
   const CATEGORIAS = [
-    { key: 'Maquinarias', es: 'Maquinarias', zh: '机械', desc: isZh ? '重型工程机械设备' : 'Equipos pesados' },
-    { key: 'Equipos',     es: 'Equipos',     zh: '设备', desc: isZh ? '发电机、小型工程设备' : 'Equipos menores' },
-    { key: 'Repuestos',   es: 'Repuestos',   zh: '备件', desc: isZh ? '机械零配件、易损件' : 'Piezas de repuesto' },
-    { key: 'Materiales',  es: 'Materiales',  zh: '材料', desc: isZh ? '基建工程原材料' : 'Materiales de uso' },
-    { key: 'Insumos',     es: 'Insumos',     zh: '耗材', desc: isZh ? '日常消耗品与润滑油品' : 'Consumibles' },
+    { key: 'Repuestos',   es: 'Repuestos',   zh: '零备件', desc: isZh ? '工程机械与车辆OEM零配件' : 'Almacén · Piezas de repuesto OEM' },
+    { key: 'Lubricantes', es: 'Lubricantes', zh: '润滑油品', desc: isZh ? '机油、液压油、齿轮油与润滑脂' : 'Almacén · Aceites, grasas y fluidos' },
+    { key: 'Maquinarias', es: 'Maquinarias', zh: '重型机械', desc: isZh ? '机械模块实有重型设备' : 'Módulo Maquinaria · Flota pesada' },
+    { key: 'Equipos',     es: 'Equipos',     zh: '小型设备', desc: isZh ? '设备模块发电机与辅助设备' : 'Módulo Equipos · Auxiliares' },
+    { key: 'Insumos',     es: 'Insumos',     zh: '其他耗材', desc: isZh ? '备用耗材分类' : 'Consumibles complementarios' },
   ]
 
   return (
