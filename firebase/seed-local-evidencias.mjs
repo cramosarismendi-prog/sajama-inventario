@@ -31,14 +31,15 @@ const EMULATOR_PORTS = [
 ]
 
 const USUARIOS_LOCALES = [
-  // Cuenta técnica interna para ejecutar el seed (con acceso completo a Kardex en local)
+  // Cuenta Super Administrador principal con acceso completo a los 15 módulos (rol base actualizado)
   {
     nombre: 'Administrador',
     email: 'admin@sajama.com',
     password: 'admin123',
     rol: 'administrador',
     esSuperAdmin: true,
-    permisosPersonalizados: { kardex: { ver: true, crear: true, editar: true, eliminar: true } },
+    esEncargadoIT: true,
+    permisosPersonalizados: null,
   },
   // Usuarios locales NO administradores para demostración de control RBAC
   {
@@ -157,6 +158,7 @@ async function bootstrapAdminLocalEmulator(adminUid) {
         rol: { stringValue: 'administrador' },
         activo: { booleanValue: true },
         esSuperAdmin: { booleanValue: true },
+        esEncargadoIT: { booleanValue: true },
         creadoEn: { timestampValue: new Date().toISOString() },
       },
     }),
@@ -238,6 +240,7 @@ async function main() {
         rol: u.rol,
         activo: true,
         esSuperAdmin: Boolean(u.esSuperAdmin),
+        esEncargadoIT: Boolean(u.esEncargadoIT),
         permisosPersonalizados: u.permisosPersonalizados || null,
         creadoEn: serverTimestamp(),
       })
@@ -247,6 +250,7 @@ async function main() {
         rol: u.rol,
         activo: true,
         esSuperAdmin: Boolean(u.esSuperAdmin),
+        esEncargadoIT: Boolean(u.esEncargadoIT),
         permisosPersonalizados: u.permisosPersonalizados || null,
         actualizadoEn: serverTimestamp(),
       })
@@ -477,15 +481,84 @@ async function main() {
   console.log(`  OK Salidas:  ${catalogo.abastecimiento.salidas.length} (Diésel -${outDiesel} L | Gasolina -${outGas} L)`)
   console.log(`  OK Saldos:   Diésel = ${saldoDiesel} L | Gasolina = ${saldoGas} L`)
 
-  // Registrar evento en auditoría local
+  // Registrar evento en auditoría local con snapshot visible en columna "Ver"
   await setDoc(doc(db, 'auditoria', `local-seed-evidencias-${tsBase}`), {
     accion: 'CARGA_LOCAL_EVIDENCIAS',
     modulo: 'Sistema (Local)',
     usuario: 'Administrador',
     rol: 'administrador',
     detalle: `Carga local de evidencias: 11 maquinarias, 11 trámites de aduana (44 PDFs chinos), 10 equipos, ${catalogo.abastecimiento.entradas.length} compras y ${catalogo.abastecimiento.salidas.length} despachos de combustible.`,
+    datosDespues: {
+      maquinariasCargadas: '11 unidades',
+      tramitesAduana: '11 expedientes (44 PDFs chinos)',
+      equiposCargados: '10 unidades',
+      saldoDieselLitros: `${saldoDiesel} L`,
+      saldoGasolinaLitros: `${saldoGas} L`,
+      tipoCambioDolar: tc,
+    },
     fecha: serverTimestamp(),
   })
+
+  // Ejemplos idempotentes de cambios Antes/Después en auditoría local (solo se crean si no existen)
+  const ejemplosAuditoria = [
+    {
+      id: 'local-aud-ejemplo-inv-01',
+      data: {
+        accion: 'EDITAR',
+        modulo: 'Inventario',
+        usuario: 'Administrador',
+        rol: 'administrador',
+        detalle: 'Editó ítem [4] Aceite 85W-140 GL-5 — ajuste de precio y ubicación en almacén',
+        datosAntes: {
+          codigo: 4,
+          descripcion: 'Aceite 85W-140 GL-5',
+          categoria: 'Lubricantes',
+          ubicacion: 'ALMACEN ORURO - ESTANTE B1',
+          stock: 180,
+          precio: 740,
+        },
+        datosDespues: {
+          codigo: 4,
+          descripcion: 'Aceite 85W-140 GL-5',
+          categoria: 'Lubricantes',
+          ubicacion: 'ALMACEN ORURO - LUBRICANTES A2',
+          stock: 215,
+          precio: 780,
+        },
+        fecha: serverTimestamp(),
+      },
+    },
+    {
+      id: 'local-aud-ejemplo-usr-01',
+      data: {
+        accion: 'EDITAR',
+        modulo: 'Usuarios',
+        usuario: 'Administrador',
+        rol: 'administrador',
+        detalle: 'Actualizó permisos e IT de Lic. Mariana Torrez (Contabilidad)',
+        datosAntes: {
+          nombre: 'Lic. Mariana Torrez (Contabilidad)',
+          rol: 'contabilidad',
+          esEncargadoIT: 'No',
+          'Kardex Contable': 'Sin acceso',
+        },
+        datosDespues: {
+          nombre: 'Lic. Mariana Torrez (Contabilidad)',
+          rol: 'contabilidad',
+          esEncargadoIT: 'No',
+          'Kardex Contable': 'Ver, Crear, Editar, Eliminar',
+        },
+        fecha: serverTimestamp(),
+      },
+    },
+  ]
+  for (const ej of ejemplosAuditoria) {
+    const refEj = doc(db, 'auditoria', ej.id)
+    const snapEj = await getDoc(refEj)
+    if (!snapEj.exists()) {
+      await setDoc(refEj, ej.data)
+    }
+  }
 
   // Verificación de lectura integral desde Firestore Emulator
   console.log('\n[6/6] Verificando integridad 1:1 desde Firestore Emulator...')

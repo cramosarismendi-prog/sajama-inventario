@@ -174,12 +174,23 @@ function FormUsuario({ onGuardar, onCancelar }) {
   )
 }
 
+const resumirPermisosParaAuditoria = (permsObj = {}, esIT = false) => {
+  const resumen = { esEncargadoIT: esIT ? 'Sí (Encargado IT)' : 'No' }
+  for (const m of MODULOS) {
+    const p = permsObj[m.key] || {}
+    const activas = ACCIONES.filter(a => p[a.key]).map(a => a.label)
+    resumen[m.label] = activas.length > 0 ? activas.join(', ') : 'Sin acceso'
+  }
+  return resumen
+}
+
 function EditarPermisos({ usuario, onCerrar }) {
-  const { perfil: miPerfil } = useAuth()
+  const { user: miUser, perfil: miPerfil, recargarPerfil } = useAuth()
   const { i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
+  const permisosIniciales = getPermisosEfectivos(usuario)
   const [permisos,      setPermisos]      = useState(
-    usuario.permisosPersonalizados || JSON.parse(JSON.stringify(PERMISOS_ROL[usuario.rol] || {}))
+    () => JSON.parse(JSON.stringify(permisosIniciales))
   )
   const [esEncargadoIT, setEsEncargadoIT] = useState(usuario.esEncargadoIT || false)
   const [guardando,     setGuardando]     = useState(false)
@@ -208,10 +219,15 @@ function EditarPermisos({ usuario, onCerrar }) {
         actualizadoEn: serverTimestamp(),
         actualizadoPor: miPerfil?.nombre,
       })
+      if (usuario.id === miUser?.uid) {
+        await recargarPerfil()
+      }
       await registrarAccion({
         usuario: miPerfil?.nombre, rol: miPerfil?.rol,
         modulo: 'Usuarios', accion: 'EDITAR',
         detalle: 'Actualizó permisos e IT de ' + usuario.nombre,
+        datosAntes: resumirPermisosParaAuditoria(permisosIniciales, Boolean(usuario.esEncargadoIT)),
+        datosDespues: resumirPermisosParaAuditoria(permisos, Boolean(esEncargadoIT)),
       })
       toast.success(isZh ? '权限更新成功' : 'Permisos actualizados correctamente')
       onCerrar()
@@ -295,6 +311,7 @@ export default function Usuarios() {
         usuario: perfil.nombre, rol: perfil.rol,
         modulo: 'Usuarios', accion: 'CREAR',
         detalle: 'Creó usuario ' + nombre + ' (' + email + ') con rol ' + rol + (esEncargadoIT ? ' (Encargado IT)' : ''),
+        datosDespues: { nombre, email, rol, activo: 'Activo', esEncargadoIT: esEncargadoIT ? 'Sí' : 'No' },
       })
       toast.success((isZh ? '用户创建成功: ' : 'Usuario creado correctamente: ') + nombre)
       setModalCrear(false)
@@ -315,6 +332,8 @@ export default function Usuarios() {
         usuario: perfil?.nombre, rol: perfil?.rol, modulo: 'Usuarios',
         accion: u.activo ? 'RECHAZAR' : 'APROBAR',
         detalle: (u.activo ? 'Desactivó' : 'Activó') + ' al usuario ' + u.nombre,
+        datosAntes: { nombre: u.nombre, email: u.email, rol: u.rol, estado: u.activo ? 'Activo' : 'Inactivo' },
+        datosDespues: { nombre: u.nombre, email: u.email, rol: u.rol, estado: !u.activo ? 'Activo' : 'Inactivo' },
       })
       toast.success(isZh ? (u.activo ? '用户已停用' : '用户已启用') : ('Usuario ' + (u.activo ? 'desactivado' : 'activado')))
     } catch(e) { toast.error(isZh ? '操作失败' : 'Error') }
@@ -327,6 +346,7 @@ export default function Usuarios() {
         usuario: perfil.nombre, rol: perfil.rol,
         modulo: 'Usuarios', accion: 'ELIMINAR',
         detalle: 'Eliminó usuario ' + delUsuario.nombre + ' (' + delUsuario.email + ')',
+        datosAntes: { nombre: delUsuario.nombre, email: delUsuario.email, rol: delUsuario.rol, estado: delUsuario.activo ? 'Activo' : 'Inactivo' },
       })
       toast.success((isZh ? '用户已删除: ' : 'Usuario eliminado: ') + delUsuario.nombre)
       setDelUsuario(null)

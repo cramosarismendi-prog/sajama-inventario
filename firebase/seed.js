@@ -53,6 +53,8 @@ async function seed() {
         email: u.email,
         rol: u.rol,
         activo: true,
+        esSuperAdmin: u.rol === 'administrador',
+        esEncargadoIT: u.rol === 'administrador',
         creadoEn: new Date(),
       }, { merge: true })
       console.log(`OK Usuario creado [${u.rol}]: ${u.email} / ${u.password}`)
@@ -65,6 +67,8 @@ async function seed() {
           email: u.email,
           rol: u.rol,
           activo: true,
+          esSuperAdmin: u.rol === 'administrador',
+          esEncargadoIT: u.rol === 'administrador',
         }, { merge: true })
         console.log(`OK Usuario ya existia [${u.rol}] (perfil verificado): ${u.email}`)
       } else {

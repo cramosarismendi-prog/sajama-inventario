@@ -99,7 +99,23 @@ const MAPA_ETIQUETAS = {
   montoTotalUsd: 'Monto Total ($ USD)',
   fecha: 'Fecha de Operación',
   actualizadoPor: 'Modificado por',
-  creadoPor: 'Registrado por'
+  creadoPor: 'Registrado por',
+  nombre: 'Nombre',
+  email: 'Correo Electrónico',
+  rol: 'Rol del Usuario',
+  esEncargadoIT: 'Encargado de IT',
+  blReferencia: 'N° Referencia BL',
+  facturaReferencia: 'N° Factura Comercial',
+  listaEmpaqueReferencia: 'N° Lista de Empaque',
+  blArchivo: 'Documento BL',
+  facturaArchivo: 'Documento Factura',
+  listaArchivo: 'Documento Packing List',
+  dimArchivo: 'Documento DIM / Póliza',
+  combustible: 'Tipo de Combustible',
+  cantidad: 'Cantidad',
+  responsable: 'Responsable',
+  seriePlaca: 'Serie / Placa',
+  nroMovil: 'N° Móvil'
 }
 
 const MAPA_ETIQUETAS_ZH = {
@@ -143,7 +159,23 @@ const MAPA_ETIQUETAS_ZH = {
   montoTotalUsd: '总金额 ($ USD)',
   fecha: '操作日期',
   actualizadoPor: '修改人',
-  creadoPor: '创建人'
+  creadoPor: '创建人',
+  nombre: '姓名',
+  email: '电子邮箱',
+  rol: '用户角色',
+  esEncargadoIT: 'IT负责人',
+  blReferencia: '提单号 (BL)',
+  facturaReferencia: '商业发票号',
+  listaEmpaqueReferencia: '装箱单号',
+  blArchivo: '提单文件',
+  facturaArchivo: '发票文件',
+  listaArchivo: '装箱单文件',
+  dimArchivo: '报关单文件 (DIM)',
+  combustible: '燃料类型',
+  cantidad: '数量',
+  responsable: '负责人',
+  seriePlaca: '车牌/序列号',
+  nroMovil: '车辆编号'
 }
 
 function RenderizarValorFormateado({ campo, valor }) {
@@ -603,13 +635,31 @@ export default function Auditoria() {
                           <div className="truncate font-medium" title={log.detalle}>{log.detalle}</div>
                         </td>
                         <td className="td py-2.5 px-3">
-                          {(log.datosAntes || log.datosDespues || log.maquinasInfo || log.equiposInfo || log.datosTransporte) && (
-                            <button onClick={() => setDetalle(log)}
-                              className="p-1 rounded-lg hover:bg-primary-pale text-primary transition-colors"
-                              title={isZh ? '查看审计详情' : 'Ver detalle de auditoría'}>
-                              <Eye size={15}/>
-                            </button>
-                          )}
+                          {(() => {
+                            const tieneCambios = Boolean(
+                              log.datosAntes || log.datosDespues || log.maquinasInfo || log.equiposInfo || log.datosTransporte
+                            )
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setDetalle(log)}
+                                aria-label={isZh ? '查看审计详情' : 'Ver detalle de auditoría'}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                                  tieneCambios
+                                    ? 'bg-primary-pale/70 hover:bg-primary-pale text-primary border border-primary/20'
+                                    : 'bg-gray-100 hover:bg-gray-200 text-gray-600 border border-gray-200'
+                                }`}
+                                title={
+                                  tieneCambios
+                                    ? (isZh ? '查看变更前后对比详情' : 'Ver cambios detallados (Antes / Después)')
+                                    : (isZh ? '查看审计事件详情' : 'Ver detalle completo del evento')
+                                }
+                              >
+                                <Eye size={14} aria-hidden="true"/>
+                                <span>{isZh ? '查看' : 'Ver'}</span>
+                              </button>
+                            )
+                          })()}
                         </td>
                       </tr>
                     ))}
@@ -744,14 +794,25 @@ export default function Auditoria() {
                 [isZh ? '操作模块' : 'Módulo',    verDetalle.modulo],
                 [isZh ? '动作类型' : 'Acción',    isZh && ACCION_ZH[verDetalle.accion] ? `${verDetalle.accion} (${ACCION_ZH[verDetalle.accion]})` : verDetalle.accion],
                 [isZh ? '发生时间' : 'Fecha',     verDetalle.fecha?.toDate ? format(verDetalle.fecha.toDate(), 'dd/MM/yyyy HH:mm:ss') : '—'],
-                [isZh ? '操作描述' : 'Detalle',   verDetalle.detalle],
+                [isZh ? '事件编号' : 'ID Evento', verDetalle.id],
               ].map(([k, v]) => (
                 <div key={k} className="bg-white rounded-xl p-2.5 border border-gray-200 shadow-sm">
                   <p className="text-[10px] text-gray-400 font-extrabold uppercase tracking-wide">{k}</p>
-                  <p className="font-bold text-gray-900 mt-0.5 truncate">{v || '—'}</p>
+                  <p className="font-bold text-gray-900 mt-0.5 truncate" title={String(v || '—')}>{v || '—'}</p>
                 </div>
               ))}
             </div>
+
+            {verDetalle.detalle && (
+              <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                <p className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wide mb-1">
+                  {isZh ? '操作完整说明' : 'Descripción completa de la operación'}
+                </p>
+                <p className="text-xs font-medium text-slate-800 whitespace-pre-wrap break-words leading-relaxed">
+                  {verDetalle.detalle}
+                </p>
+              </div>
+            )}
 
             {/* VISTA 1: MODO LECTURA FÁCIL (HUMANIZADA) */}
             {!modoTecnico ? (
@@ -774,7 +835,7 @@ export default function Auditoria() {
                   </div>
                 )}
 
-                {/* 2. Si contiene máquinas/equipos en lote (Ventas / Transportes) */}
+                {/* 2. Si contiene máquinas en lote (Ventas / Transportes) */}
                 {verDetalle.maquinasInfo && (
                   <div className="space-y-2">
                     <p className="font-bold text-purple-900 text-xs flex items-center gap-1.5 border-b border-purple-100 pb-1">
@@ -796,13 +857,44 @@ export default function Auditoria() {
                   </div>
                 )}
 
-                {/* 3. Datos de Transporte o Venta adicionales */}
+                {/* 3. Si contiene equipos en lote (Ventas / Transportes) */}
+                {verDetalle.equiposInfo && (
+                  <div className="space-y-2">
+                    <p className="font-bold text-emerald-900 text-xs flex items-center gap-1.5 border-b border-emerald-100 pb-1">
+                      {isZh
+                        ? `🛠️ 本次操作涉及的设备 (${verDetalle.equiposInfo.length}):`
+                        : `🛠️ Equipos Involucrados en la Operación (${verDetalle.equiposInfo.length}):`}
+                    </p>
+                    <div className="space-y-2.5 max-h-64 overflow-y-auto">
+                      {verDetalle.equiposInfo.map((eq, idx) => (
+                        <div key={idx} className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 space-y-2">
+                          <div className="flex items-center justify-between font-bold text-gray-900 text-xs">
+                            <span className="text-emerald-900">{idx + 1}. {eq.nombreEs || eq.descripcion}</span>
+                            {eq.nombreZh && <span className="text-emerald-700 font-medium">({eq.nombreZh})</span>}
+                          </div>
+                          <RenderizarFichaAmigable datos={eq} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. Datos de Transporte o Venta adicionales */}
                 {verDetalle.datosTransporte && (
                   <div className="space-y-2">
                     <p className="font-bold text-[#16241F] text-xs flex items-center gap-1.5 border-b border-[#E2E7E4] pb-1">
                       {isZh ? '📄 商务 / 运输 / 销售附加信息:' : '📄 Datos Comercial / Transporte / Venta:'}
                     </p>
                     <RenderizarFichaAmigable datos={verDetalle.datosTransporte} />
+                  </div>
+                )}
+
+                {/* 5. Evento informativo sin snapshot adicional */}
+                {!verDetalle.datosAntes && !verDetalle.datosDespues && !verDetalle.maquinasInfo && !verDetalle.equiposInfo && !verDetalle.datosTransporte && (
+                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 text-amber-900 text-xs">
+                    {isZh
+                      ? '该审计记录仅包含摘要信息（无字段前后快照）。可在右上角切换“技术代码模式 (JSON)”查看完整原始事件。'
+                      : 'Este registro es un evento resumen sin snapshot de campos modificados. Puedes cambiar a "Modo Técnico (JSON)" para inspeccionar el documento completo.'}
                   </div>
                 )}
               </div>
@@ -838,6 +930,39 @@ export default function Auditoria() {
                     </p>
                     <pre className="bg-purple-50 border border-purple-200 rounded-xl p-3 text-purple-900 overflow-x-auto">
                       {JSON.stringify(verDetalle.maquinasInfo, null, 2)}
+                    </pre>
+                  </div>
+                )}
+
+                {verDetalle.equiposInfo && (
+                  <div>
+                    <p className="font-bold text-emerald-700 mb-1">
+                      🛠️ {isZh ? '关联设备列表 (JSON):' : 'Equipos Info (JSON):'}
+                    </p>
+                    <pre className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-emerald-900 overflow-x-auto">
+                      {JSON.stringify(verDetalle.equiposInfo, null, 2)}
+                    </pre>
+                  </div>
+                )}
+
+                {verDetalle.datosTransporte && (
+                  <div>
+                    <p className="font-bold text-slate-700 mb-1">
+                      📄 {isZh ? '商务/运输信息 (JSON):' : 'Datos Transporte / Venta (JSON):'}
+                    </p>
+                    <pre className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900 overflow-x-auto">
+                      {JSON.stringify(verDetalle.datosTransporte, null, 2)}
+                    </pre>
+                  </div>
+                )}
+
+                {!verDetalle.datosAntes && !verDetalle.datosDespues && !verDetalle.maquinasInfo && !verDetalle.equiposInfo && !verDetalle.datosTransporte && (
+                  <div>
+                    <p className="font-bold text-slate-700 mb-1">
+                      🧾 {isZh ? '完整审计事件 (JSON):' : 'Evento Completo de Auditoría (JSON):'}
+                    </p>
+                    <pre className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900 overflow-x-auto">
+                      {JSON.stringify(verDetalle, null, 2)}
                     </pre>
                   </div>
                 )}

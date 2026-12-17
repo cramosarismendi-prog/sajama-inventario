@@ -37,8 +37,12 @@ export function AuthProvider({ children }) {
         const snap = await getDoc(doc(db, 'usuarios', uid))
         if (snap.exists()) {
           const data = snap.data()
-          setPerfil(data)
-          setPermisos(getPermisosEfectivos(data))
+          const perfilNormalizado = {
+            ...data,
+            email: data.email || auth.currentUser?.email || '',
+          }
+          setPerfil(perfilNormalizado)
+          setPermisos(getPermisosEfectivos(perfilNormalizado))
 
           // Comprobar si ya se verificó el MFA en la sesión actual (solo en entorno local)
           const esLocal = esEntornoLocal()
@@ -186,29 +190,11 @@ export function AuthProvider({ children }) {
     return signOut(auth)
   }
 
-  // Verifica acceso a un módulo (ver = puede entrar al módulo)
-  const tienePermiso = (modulo) => {
-    if (!perfil) return false
-    return permisos[modulo]?.ver ?? false
-  }
-
-  // Verifica si puede hacer una acción específica
-  const puede = (modulo, accion = 'ver') => {
-    if (!perfil) return false
-    return permisos[modulo]?.[accion] ?? false
-  }
-
-  const cambiarPassword = async (passwordActual, passwordNueva) => {
-    if (!auth.currentUser) throw new Error('No hay sesión activa')
-    const credential = EmailAuthProvider.credential(auth.currentUser.email, passwordActual)
-    await reauthenticateWithCredential(auth.currentUser, credential)
-    await updatePassword(auth.currentUser, passwordNueva)
-  }
-
   // Super Administrador principal
   const esSuperAdmin = Boolean(
     user?.email?.toLowerCase() === 'admin@sajama.com' ||
     perfil?.rol === 'superadmin' ||
+    perfil?.rol === 'super_admin' ||
     perfil?.esSuperAdmin === true
   )
 
@@ -218,6 +204,30 @@ export function AuthProvider({ children }) {
     perfil?.rol === 'administrador' ||
     perfil?.esEncargadoIT === true
   )
+
+  // Verifica acceso a un módulo (ver = puede entrar al módulo)
+  const tienePermiso = (modulo) => {
+    if (!perfil) return false
+    if (esSuperAdmin) return true
+    return permisos[modulo]?.ver ?? false
+  }
+
+  // Verifica si puede hacer una acción específica
+  const puede = (modulo, accion = 'ver') => {
+    if (!perfil) return false
+    if (esSuperAdmin) {
+      if (modulo === 'auditoria' && accion !== 'ver') return false
+      return true
+    }
+    return permisos[modulo]?.[accion] ?? false
+  }
+
+  const cambiarPassword = async (passwordActual, passwordNueva) => {
+    if (!auth.currentUser) throw new Error('No hay sesión activa')
+    const credential = EmailAuthProvider.credential(auth.currentUser.email, passwordActual)
+    await reauthenticateWithCredential(auth.currentUser, credential)
+    await updatePassword(auth.currentUser, passwordNueva)
+  }
 
   // Control de 2FA habilitado EXCLUSIVAMENTE para entorno local (localhost / 127.0.0.1 / DEV)
   const esLocal = esEntornoLocal()

@@ -46,7 +46,7 @@ export const PERMISOS_ROL = {
     maquinaria:   { ver:true, crear:true,  editar:true,  eliminar:true  },
     equipos:      { ver:true, crear:true,  editar:true,  eliminar:true  },
     abastecimiento: { ver:true, crear:true, editar:true, eliminar:true },
-    kardex:       { ver:false, crear:false, editar:false, eliminar:false },
+    kardex:       { ver:true,  crear:true,  editar:true,  eliminar:true  },
   },
   gerencia: {
     inventario:   { ver:true,  crear:false, editar:false, eliminar:false },
@@ -164,21 +164,38 @@ export const PERMISOS_ROL = {
 }
 
 /**
+ * Identifica si un perfil corresponde al Super Administrador principal
+ */
+export const esPerfilSuperAdmin = (perfil) => Boolean(
+  perfil?.esSuperAdmin === true ||
+  perfil?.rol === 'superadmin' ||
+  perfil?.rol === 'super_admin' ||
+  perfil?.email?.toLowerCase() === 'admin@sajama.com'
+)
+
+/**
  * Obtiene los permisos efectivos de un usuario
  * Combina permisos del rol base con ajustes individuales del usuario
  */
 export const getPermisosEfectivos = (perfil) => {
   if (!perfil) return {}
-  const base   = PERMISOS_ROL[perfil.rol] || {}
+  const esSuper = esPerfilSuperAdmin(perfil)
+  const base    = esSuper ? PERMISOS_ROL.administrador : (PERMISOS_ROL[perfil.rol] || {})
   const ajustes = perfil.permisosPersonalizados || {}
 
   const resultado = {}
   for (const modulo of MODULOS.map(m => m.key)) {
-    resultado[modulo] = {
-      ver:      ajustes[modulo]?.ver      ?? base[modulo]?.ver      ?? false,
-      crear:    ajustes[modulo]?.crear    ?? base[modulo]?.crear    ?? false,
-      editar:   ajustes[modulo]?.editar   ?? base[modulo]?.editar   ?? false,
-      eliminar: ajustes[modulo]?.eliminar ?? base[modulo]?.eliminar ?? false,
+    if (esSuper) {
+      resultado[modulo] = modulo === 'auditoria'
+        ? { ver: true, crear: false, editar: false, eliminar: false }
+        : { ver: true, crear: true,  editar: true,  eliminar: true  }
+    } else {
+      resultado[modulo] = {
+        ver:      ajustes[modulo]?.ver      ?? base[modulo]?.ver      ?? false,
+        crear:    ajustes[modulo]?.crear    ?? base[modulo]?.crear    ?? false,
+        editar:   ajustes[modulo]?.editar   ?? base[modulo]?.editar   ?? false,
+        eliminar: ajustes[modulo]?.eliminar ?? base[modulo]?.eliminar ?? false,
+      }
     }
   }
 

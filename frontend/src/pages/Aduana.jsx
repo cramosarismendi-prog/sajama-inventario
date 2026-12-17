@@ -271,6 +271,19 @@ export default function Aduana() {
         payload.dimNombre = data.archDIM.name
       }
 
+      const resumenAduana = (reg = {}) => ({
+        descripcion: reg.descripcionMercaderia || '',
+        fecha: reg.fecha || '',
+        numPoliza: reg.dimReferencia || '',
+        blReferencia: reg.blReferencia || '',
+        facturaReferencia: reg.facturaReferencia || '',
+        listaEmpaqueReferencia: reg.listaEmpaqueReferencia || '',
+        blArchivo: reg.blNombre || (reg.blUrl ? 'PDF adjunto' : 'Sin archivo'),
+        facturaArchivo: reg.facturaNombre || (reg.facturaUrl ? 'PDF adjunto' : 'Sin archivo'),
+        listaArchivo: reg.listaEmpaqueNombre || (reg.listaEmpaqueUrl ? 'PDF adjunto' : 'Sin archivo'),
+        dimArchivo: reg.dimNombre || (reg.dimUrl ? 'PDF adjunto' : 'Sin archivo'),
+      })
+
       if (esNuevo) {
         await setDoc(docRef, {
           ...payload,
@@ -279,6 +292,7 @@ export default function Aduana() {
         await registrarAccion({
           usuario: perfil?.nombre, rol: perfil?.rol, modulo: 'Aduana', accion: 'CREAR',
           detalle: `Registró trámite de aduana: ${payload.descripcionMercaderia}`,
+          datosDespues: resumenAduana(payload),
         })
         toast.success(isZh ? '海关清关手续保存成功' : 'Trámite de aduana guardado correctamente')
       } else {
@@ -289,6 +303,8 @@ export default function Aduana() {
         await registrarAccion({
           usuario: perfil?.nombre, rol: perfil?.rol, modulo: 'Aduana', accion: 'EDITAR',
           detalle: `Editó trámite de aduana: ${payload.descripcionMercaderia}`,
+          datosAntes: resumenAduana(editando),
+          datosDespues: resumenAduana({ ...editando, ...payload }),
         })
         toast.success(isZh ? '清关手续更新成功' : 'Trámite actualizado correctamente')
       }
@@ -304,6 +320,14 @@ export default function Aduana() {
       await registrarAccion({
         usuario: perfil?.nombre, rol: perfil?.rol, modulo: 'Aduana', accion: 'ELIMINAR',
         detalle: `Eliminó trámite de aduana: ${delRegistro.descripcionMercaderia}`,
+        datosAntes: {
+          descripcion: delRegistro.descripcionMercaderia || '',
+          fecha: delRegistro.fecha || '',
+          numPoliza: delRegistro.dimReferencia || '',
+          blReferencia: delRegistro.blReferencia || '',
+          facturaReferencia: delRegistro.facturaReferencia || '',
+          listaEmpaqueReferencia: delRegistro.listaEmpaqueReferencia || '',
+        },
       })
       toast.success(isZh ? '清关手续已删除' : 'Trámite eliminado')
       setDelRegistro(null)

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import * as OTPAuth from 'otpauth'
 import { generarSecretoMFA, generarURIOTP, verificarCodigoTOTP, generarCodigosRespaldo } from '../utils/totp'
-import { MODULOS, PERMISOS_ROL, getPermisosEfectivos, puedeDo } from '../services/permisos'
+import { MODULOS, PERMISOS_ROL, getPermisosEfectivos, puedeDo, esPerfilSuperAdmin } from '../services/permisos'
 import { extraerFechaISO, filtrarPorRangoFechas } from '../utils/exportar'
 
 describe('Suite ISO/IEC 25010:2023 — Núcleo SAJAMA S.R.L.', () => {
@@ -61,9 +61,20 @@ describe('Suite ISO/IEC 25010:2023 — Núcleo SAJAMA S.R.L.', () => {
     expect(totalCombos).toBe(120)
 
     expect(puedeDo({ rol: 'administrador' }, 'auditoria', 'ver')).toBe(true)
+    expect(puedeDo({ rol: 'administrador' }, 'kardex', 'ver')).toBe(true)
+    expect(puedeDo({ rol: 'administrador' }, 'kardex', 'crear')).toBe(true)
     expect(puedeDo({ rol: 'gerencia' }, 'auditoria', 'ver')).toBe(true)
     expect(puedeDo({ rol: 'taller' }, 'auditoria', 'ver')).toBe(false)
     expect(puedeDo({ rol: 'taller', permisosPersonalizados: { reportes: { ver: true } } }, 'reportes', 'ver')).toBe(true)
+
+    // Super Admin (admin@sajama.com) conserva siempre las 15 vistas activas y Kardex completo
+    const adminSuper = { email: 'admin@sajama.com', rol: 'administrador', esSuperAdmin: true, permisosPersonalizados: { kardex: { ver: false } } }
+    expect(esPerfilSuperAdmin(adminSuper)).toBe(true)
+    const permsAdmin = getPermisosEfectivos(adminSuper)
+    expect(MODULOS.every(m => permsAdmin[m.key]?.ver === true)).toBe(true)
+    expect(permsAdmin.kardex).toEqual({ ver: true, crear: true, editar: true, eliminar: true })
+    expect(permsAdmin.auditoria).toEqual({ ver: true, crear: false, editar: false, eliminar: false })
+
     expect(getPermisosEfectivos(null)).toEqual({})
   })
 
